@@ -12,15 +12,24 @@ import (
 )
 
 // ParseWeb reads a DuckDuckGo HTML results page. The results are the
-// div.web-result items of div#links, without the ads (result--ad). A page
-// that holds form#challenge-form is DuckDuckGo's challenge page and gives
-// engine.ErrCaptcha. Any other page without a result is an
-// *engine.ParseError.
+// div.web-result items of div#links, without the ads (result--ad).
 //
-// There is no no-results page to recognise: DuckDuckGo answers a query
-// without results with a 303, which Search handles before it parses. The
-// one no-results capture, testdata/duckduckgo/web_none-failed.plain.html,
-// is the challenge page.
+//   - A page that holds form#challenge-form is DuckDuckGo's challenge page
+//     and gives engine.ErrCaptcha.
+//   - A page with div#links and no result in it, ads aside, is a page
+//     without results: no results and a nil error.
+//   - A page with neither div#links nor the challenge form is an
+//     *engine.ParseError, and so is one whose results have no link to read,
+//     since that means the layout changed.
+//
+// No capture shows a no-results page: the one no-results capture,
+// testdata/duckduckgo/web_none-failed.plain.html, is the challenge page, and
+// DuckDuckGo answers some queries without results with a 303 that Search
+// handles before it parses. So the empty list is read from the page's
+// structure, and its tests use hand-made markup.
+//
+// ParseWeb sees no status. An HTTP 202 is the challenge whether or not the
+// form is there; Search checks that.
 //
 // The selectors are the ones in the plan's engine notes for DuckDuckGo web,
 // checked against testdata/duckduckgo/web_results.plain.html and
@@ -34,11 +43,17 @@ func ParseWeb(body []byte) ([]engine.Result, error) {
 	if doc.Find("form#challenge-form").Length() > 0 {
 		return nil, engine.ErrCaptcha
 	}
+	list := doc.Find("div#links")
+	if list.Length() == 0 {
+		return nil, engine.NewParseError(Name, "neither div#links nor form#challenge-form", body)
+	}
 	var out []engine.Result
-	doc.Find(`div#links > div[class*="web-result"]`).Each(func(_ int, div *goquery.Selection) {
+	organic := 0 // results that are not ads, readable or not
+	list.ChildrenFiltered(`div[class*="web-result"]`).Each(func(_ int, div *goquery.Selection) {
 		if div.HasClass("result--ad") {
 			return
 		}
+		organic++
 		link := div.Find("h2 a").First()
 		if link.Length() == 0 {
 			return
@@ -54,10 +69,13 @@ func ParseWeb(body []byte) ([]engine.Result, error) {
 			Snippet: clean(div.Find(`a[class*="result__snippet"]`).First().Text()),
 		})
 	})
-	if len(out) > 0 {
+	switch {
+	case len(out) > 0:
 		return out, nil
+	case organic == 0:
+		return nil, nil
 	}
-	return nil, engine.NewParseError(Name, "neither div#links > div.web-result with a link nor form#challenge-form", body)
+	return nil, engine.NewParseError(Name, "div.web-result items in div#links, none with a link", body)
 }
 
 // redirectPrefixes start a DuckDuckGo redirect link, whose uddg parameter

@@ -34,6 +34,9 @@ func (Engine) Info() engine.Info {
 // query it has no results for, so it is a normal empty result, and it is
 // handled before engine.CheckStatus, which would call it an error. No page
 // exists for that case: the 303 has nothing to parse.
+//
+// An HTTP 202 is the challenge page, and gives engine.ErrCaptcha even when
+// the page has lost its form#challenge-form.
 func (Engine) Search(ctx context.Context, c netx.Client, q engine.Query) ([]engine.Result, error) {
 	req, err := BuildRequest(q)
 	if err != nil {
@@ -43,8 +46,11 @@ func (Engine) Search(ctx context.Context, c netx.Client, q engine.Query) ([]engi
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == http.StatusSeeOther {
+	switch resp.StatusCode {
+	case http.StatusSeeOther:
 		return nil, nil
+	case http.StatusAccepted:
+		return nil, engine.ErrCaptcha
 	}
 	if err := engine.CheckStatus(Name, resp); err != nil {
 		return nil, err

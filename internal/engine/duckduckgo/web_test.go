@@ -90,18 +90,51 @@ func TestParseWebLinksTitlesAndSnippets(t *testing.T) {
 	}
 }
 
+// The pages below are hand-made, not captures. No capture of a DuckDuckGo
+// no-results page exists (the one no-results capture is the challenge page),
+// so a page with div#links and no result in it is read as a page without
+// results from its structure alone.
+func TestParseWebEmptyListIsNoResults(t *testing.T) {
+	for name, page := range map[string]string{
+		"empty list":                   `<div id="links" class="results"></div>`,
+		"list with white space only":   "<div id=\"links\" class=\"results\">\n  \n</div>",
+		"list with a message":          `<div id="links" class="results"><div class="message">Nothing found.</div></div>`,
+		"list with only ads":           `<div id="links"><div class="result result--ad web-result"><h2><a href="https://ad.example/">Ad</a></h2></div></div>`,
+		"a whole page around the list": `<html><body><form id="search_form"></form><div class="serp__results"><div id="links" class="results"></div></div><div class="footer">DuckDuckGo</div></body></html>`,
+	} {
+		got, err := ParseWeb([]byte(page))
+		if err != nil || len(got) != 0 {
+			t.Errorf("%s: got %d results, %v; want none and no error", name, len(got), err)
+			continue
+		}
+		if o := engine.Classify(got, err); o != engine.NoResults {
+			t.Errorf("%s: outcome %q, want %q", name, o, engine.NoResults)
+		}
+	}
+}
+
+// Hand-made: the challenge form wins over an empty list, so a challenge is
+// never taken for a page without results.
+func TestParseWebChallengeBeatsEmptyList(t *testing.T) {
+	page := `<div id="links" class="results"></div><form id="challenge-form" method="POST"></form>`
+	got, err := ParseWeb([]byte(page))
+	if !errors.Is(err, engine.ErrCaptcha) || len(got) != 0 {
+		t.Errorf("got %d results, %v; want ErrCaptcha", len(got), err)
+	}
+}
+
 func TestParseWebNotUnderstood(t *testing.T) {
 	_, brave := enginetest.Fixture(t, "brave", "web.plain.html")
 	_, bing := enginetest.Fixture(t, "bing", "web_results.plain.html")
 	for name, body := range map[string][]byte{
-		"empty":                       nil,
-		"other page":                  []byte(`<html><body><p>A new layout.</p></body></html>`),
-		"list without items":          []byte(`<div id="links" class="results"></div>`),
-		"results without a link":      []byte(`<div id="links"><div class="result web-result"><h2>No link</h2></div></div>`),
-		"only ads":                    []byte(`<div id="links"><div class="result result--ad web-result"><h2><a href="https://ad.example/">Ad</a></h2></div></div>`),
-		"results outside the list":    []byte(`<div class="result web-result"><h2><a href="https://x.example/">X</a></h2></div>`),
-		"another engine's block page": brave,
-		"another engine's results":    bing,
+		"empty":                             nil,
+		"other page":                        []byte(`<html><body><p>A new layout.</p></body></html>`),
+		"results without a link":            []byte(`<div id="links"><div class="result web-result"><h2>No link</h2></div></div>`),
+		"an ad and a result without a link": []byte(`<div id="links"><div class="result result--ad web-result"><h2><a href="https://ad.example/">Ad</a></h2></div><div class="result web-result"><h2>No link</h2></div></div>`),
+		"a link that unwraps to nothing":    []byte(`<div id="links"><div class="result web-result"><h2><a href="//duckduckgo.com/l/?rut=x">X</a></h2></div></div>`),
+		"results outside the list":          []byte(`<div class="result web-result"><h2><a href="https://x.example/">X</a></h2></div>`),
+		"another engine's block page":       brave,
+		"another engine's results":          bing,
 	} {
 		got, err := ParseWeb(body)
 		var pe *engine.ParseError

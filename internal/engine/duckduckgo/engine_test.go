@@ -94,12 +94,18 @@ func TestEngineSearch(t *testing.T) {
 	ctx := context.Background()
 	q := engine.Query{Text: "rust programming", SafeSearch: engine.SafeModerate}
 
+	// A case marked "hand-made" answers with markup written for this test,
+	// not a DuckDuckGo capture. No capture of a no-results page exists, and
+	// none of a challenge page without its form.
 	for _, tc := range []struct {
 		name string
 		rep  reply
 		want engine.Outcome
 	}{
 		{"results", reply{status: 200, body: results}, engine.OK},
+		{"hand-made: 200, an empty results list", reply{status: 200, body: []byte(`<div id="links" class="results"></div>`)}, engine.NoResults},
+		{"hand-made: 202, the challenge form is missing", reply{status: 202, body: []byte(`<html><body><p>One moment, please.</p></body></html>`)}, engine.Captcha},
+		{"hand-made: 202, an empty body", reply{status: 202}, engine.Captcha},
 		// No results is a 303 with nothing to parse. The Location would
 		// lead to a results page: following it would show.
 		{"303", reply{status: 303, location: "/elsewhere"}, engine.NoResults},
@@ -108,7 +114,7 @@ func TestEngineSearch(t *testing.T) {
 		{"429", reply{status: 429}, engine.RateLimited},
 		{"503", reply{status: 503}, engine.HTTPError},
 		{"302 is not a no-results answer", reply{status: 302, location: "/elsewhere"}, engine.HTTPError},
-		{"garbage", reply{status: 200, body: []byte("<html></html>")}, engine.ParseFailed},
+		{"hand-made: 200, neither div#links nor the form", reply{status: 200, body: []byte("<html></html>")}, engine.ParseFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeDDG{reply: tc.rep, results: results}
