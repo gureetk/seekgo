@@ -59,6 +59,13 @@ jobs:
       - run: go test -race ./...
         env:
           GOFLAGS: -modfile=go.release.mod
+      - name: Full client without -race (its HTTP/3 tests skip under -race)
+        env:
+          GOFLAGS: -modfile=go.release.mod
+        run: |
+          set -o pipefail
+          go test -count=1 -v ./internal/netx/full/ | tee full.log
+          if grep -q -- '--- SKIP' full.log; then echo "full client tests were skipped"; exit 1; fi
       - name: govulncheck
         # govulncheck runs go commands outside the module too, where
         # -modfile is an error, so scan this disposable checkout with the

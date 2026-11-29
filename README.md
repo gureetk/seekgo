@@ -108,6 +108,10 @@ The default listen address is loopback, which suits a reverse proxy on the
 same host. In a container, or for a bare binary opened from another
 machine, listen on `0.0.0.0:8087` or the host's LAN address.
 
+Engines can go through a proxy (HTTP or SOCKS5), except an engine on
+HTTP/3, which is Brave: HTTP/3 runs over UDP, which an HTTP proxy cannot
+carry, and SOCKS5 UDP is not supported.
+
 Search text is not logged. Note that a reverse proxy in front of Seekgo
 logs GET query strings by default.
 
