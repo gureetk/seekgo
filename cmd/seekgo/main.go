@@ -111,6 +111,9 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, path strin
 	if err != nil {
 		return err
 	}
+	if cfg.Server.Secret == "" {
+		log.Info("server.secret is empty; image URLs are signed with a random key until the next start")
+	}
 	ln, err := net.Listen("tcp", cfg.Server.Listen)
 	if err != nil {
 		return err

@@ -2,7 +2,11 @@
 
 package server
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/gureetk/seekgo/internal/imgproxy"
+)
 
 // routes registers every route. Later milestones add their routes here,
 // one line each, and their handlers in their own files.
@@ -14,5 +18,6 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("GET /opensearch.xml", s.handleOpenSearch)
 	mux.Handle("GET /static/", s.staticHandler())
+	mux.Handle("GET "+imgproxy.Path, s.img)
 	return mux
 }

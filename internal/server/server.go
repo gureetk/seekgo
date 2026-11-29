@@ -18,6 +18,7 @@ import (
 
 	"github.com/gureetk/seekgo/internal/config"
 	"github.com/gureetk/seekgo/internal/i18n"
+	"github.com/gureetk/seekgo/internal/imgproxy"
 	"github.com/gureetk/seekgo/web"
 )
 
@@ -35,6 +36,9 @@ type Server struct {
 	static  fs.FS
 	trusted []netip.Prefix
 	handler http.Handler
+
+	// img serves /img. M10 signs thumbnail URLs with img.Sign.
+	img *imgproxy.Proxy
 
 	// webSearch serves /search. M5 replaces sampleSearch with the engines.
 	webSearch webSearchFunc
@@ -58,6 +62,10 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 	if err != nil {
 		return nil, err
 	}
+	img, err := imgproxy.New(imgproxy.Options{Secret: cfg.Server.Secret, Log: log})
+	if err != nil {
+		return nil, fmt.Errorf("server: %w", err)
+	}
 	s := &Server{
 		cfg:     cfg,
 		log:     log,
@@ -66,6 +74,7 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 		tmpl:    tmpl,
 		static:  static,
 		trusted: trusted,
+		img:     img,
 
 		webSearch: sampleSearch,
 	}
