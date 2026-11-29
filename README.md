@@ -152,6 +152,12 @@ sent by the image proxy; empty means a current Firefox on Linux), `proxy`
 direct connection) and `force_ipv4` (`true` makes engine requests use IPv4
 only).
 
+`outbound.rate` (default `"20/m"`; also `/s` and `/h`) caps the searches
+sent to each engine, with a burst of 5. An engine that has used its share
+is left out of a search and listed as `rate capped` until a token comes
+back. That is not an error and does not count against its health.
+Searches answered from the cache take no token.
+
 Engines can go through a proxy (HTTP or SOCKS5), except an engine on
 HTTP/3, which is Brave: HTTP/3 runs over UDP, which an HTTP proxy cannot
 carry, and SOCKS5 UDP is not supported.

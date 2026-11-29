@@ -32,10 +32,25 @@ type engineSet struct {
 	// order lists the enabled engines' IDs in search order.
 	order   []string
 	clients map[string]netx.Client
+	// caps are the engines' outbound rate caps (outbound.rate). An
+	// engine with none is not capped.
+	caps    map[string]*netx.RateCap
 	closers []func()
 }
 
 func (es *engineSet) client(id string) netx.Client { return es.clients[id] }
+
+// capReady reports whether the engine has a token for a search now.
+func (es *engineSet) capReady(id string) bool {
+	c, ok := es.caps[id]
+	return !ok || c.Ready()
+}
+
+// takeToken takes a token for one request to the engine, if it has one.
+func (es *engineSet) takeToken(id string) bool {
+	c, ok := es.caps[id]
+	return !ok || c.Take()
+}
 
 func (es *engineSet) close() {
 	for _, c := range es.closers {
@@ -66,7 +81,11 @@ func engineOrder(cfg *config.Config) []string {
 // buildEngines registers every enabled engine that this build has, each
 // with a client in its configured mode and the [outbound] options.
 func buildEngines(cfg *config.Config) (*engineSet, error) {
-	es := &engineSet{registry: engine.NewRegistry(), clients: map[string]netx.Client{}}
+	es := &engineSet{registry: engine.NewRegistry(), clients: map[string]netx.Client{}, caps: map[string]*netx.RateCap{}}
+	n, per, err := config.ParseRate(cfg.Outbound.Rate)
+	if err != nil {
+		return nil, fmt.Errorf("server: outbound.rate: %w", err)
+	}
 	opts := netx.Options{
 		UserAgent: cfg.Outbound.UserAgent,
 		Proxy:     cfg.Outbound.Proxy,
@@ -96,6 +115,7 @@ func buildEngines(cfg *config.Config) (*engineSet, error) {
 		}
 		es.order = append(es.order, id)
 		es.clients[id] = c
+		es.caps[id] = netx.NewRateCap(n, per, netx.DefaultRateBurst, nil)
 	}
 	return es, nil
 }
@@ -126,6 +146,7 @@ func newSearcher(cfg *config.Config, es func() *engineSet, s *Server) *search.Se
 		FanOut: &search.FanOut{
 			Timeout: cfg.Search.Timeout.Std(),
 			Client:  func(id string) netx.Client { return es().client(id) },
+			Take:    func(id string) bool { return es().takeToken(id) },
 		},
 		Ranking:    search.Ranking{Method: cfg.Search.Ranking, Weights: weights, Order: cfg.Search.Order},
 		Cache:      search.NewCache[*search.Results](cfg.Search.CacheTTL.Std(), cfg.Search.CacheEntries),
@@ -203,8 +224,10 @@ func (r *searchRun) everyEngineFailed() bool {
 }
 
 // runSearch asks the enabled engines that serve q's category, through
-// the search core. A suspended engine that would serve q is left out
-// before the fan-out, so the others' results are still cached. An
+// the search core. A suspended engine that would serve q, or one with no
+// token under outbound.rate, is left out before the fan-out, so the
+// others' results are still cached. The fan-out takes the tokens, so a
+// search answered from the cache or shared with another takes none. An
 // *errNoAnswer with no names means that no engine is enabled. Any other
 // error means ctx ended first.
 func (s *Server) runSearch(ctx context.Context, q engine.Query) (*searchRun, error) {
@@ -219,6 +242,10 @@ func (s *Server) runSearch(ctx context.Context, q engine.Query) (*searchRun, err
 		if info.Serves(q) {
 			if _, ok := s.health.Suspended(info.ID); ok {
 				run.leftOut = append(run.leftOut, search.Unresponsive{Engine: info.ID, Reason: engine.Suspended})
+				continue
+			}
+			if !s.engines.capReady(info.ID) {
+				run.leftOut = append(run.leftOut, search.Unresponsive{Engine: info.ID, Reason: engine.RateCapped})
 				continue
 			}
 		}

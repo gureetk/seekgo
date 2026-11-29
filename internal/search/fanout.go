@@ -30,6 +30,10 @@ type FanOut struct {
 	// Client returns the netx client an engine uses, by engine ID. Nil
 	// passes a nil client.
 	Client func(id string) netx.Client
+	// Take, when set, takes a token from the engine's rate cap just
+	// before the engine is asked. An engine with none is left out as
+	// RateCapped, without being asked.
+	Take func(id string) bool
 }
 
 // Run is how one engine's part of a search went.
@@ -81,7 +85,8 @@ func (f *FanOut) timeout() time.Duration {
 
 // Search asks every engine in engines for q, in parallel, and returns
 // what each did. An engine that does not serve q (its category, or a page
-// past its last) is Skipped without being asked. Each engine has its own
+// past its last) is Skipped without being asked, and one that Take
+// refuses is RateCapped. Each engine has its own
 // timeout under the overall deadline. Search returns when every engine
 // has answered or the deadline passes; an engine still running then is
 // given up as a Timeout, even one that ignores its context.
@@ -106,6 +111,10 @@ func (f *FanOut) Search(ctx context.Context, engines []engine.Engine, q engine.Q
 		resp.Runs[i] = Run{Engine: info.ID}
 		if !info.Serves(q) {
 			resp.Runs[i].Outcome = engine.Skipped
+			continue
+		}
+		if f.Take != nil && !f.Take(info.ID) {
+			resp.Runs[i].Outcome = engine.RateCapped
 			continue
 		}
 		var c netx.Client

@@ -111,6 +111,10 @@ const (
 	// Suspended is an engine that the health layer left out of a search
 	// before the fan-out. It was not asked.
 	Suspended Outcome = "suspended"
+	// RateCapped is an engine left out of a search because it had no
+	// token under outbound.rate. It was not asked, and it does not count
+	// against its health.
+	RateCapped Outcome = "rate capped"
 )
 
 // Unresponsive reports an outcome that lists the engine as unresponsive.
