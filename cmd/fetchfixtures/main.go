@@ -108,7 +108,9 @@ var (
 )
 
 var (
-	bingWeb    = markers{results: []string{`class="b_algo"`}, block: []string{"captcha"}}
+	// Bing's no-results page puts li.b_no in ol#b_results. It also sends
+	// that page to a Chrome-like client for an ordinary query.
+	bingWeb    = markers{results: []string{`class="b_algo"`}, empty: []string{`class="b_no"`}, block: []string{"captcha"}}
 	bingImages = markers{results: []string{`class="iusc"`}, block: []string{"captcha"}}
 	ddgWeb     = markers{results: []string{"web-result"}, block: []string{"challenge-form", "anomaly-modal"}}
 	braveWeb   = markers{results: []string{"results:[{"}, empty: []string{"noResults:!0", "noResults:true"}, block: []string{"captcha"}}

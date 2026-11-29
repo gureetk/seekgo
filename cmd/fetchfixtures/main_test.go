@@ -83,6 +83,30 @@ func TestVerdict(t *testing.T) {
 	}
 }
 
+// The Bing markers give the right first look at the real pages.
+func TestBingMarkersOnFixtures(t *testing.T) {
+	for _, tc := range []struct {
+		file string
+		m    markers
+		want string
+	}{
+		{"web_results.plain.html", bingWeb, "results"},
+		{"web_page2.plain.html", bingWeb, "results"},
+		{"web_none.plain.html", bingWeb, "no results"},
+		{"web.full.html", bingWeb, "no results"},
+		{"images_results.plain.html", bingImages, "results"},
+		{"images_page2.plain.html", bingImages, "results"},
+	} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "testdata", "bing", tc.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := verdict(&netx.Response{StatusCode: 200, Body: b}, tc.m); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.file, got, tc.want)
+		}
+	}
+}
+
 // fakeClient answers every request with the same page.
 type fakeClient struct {
 	body    string
