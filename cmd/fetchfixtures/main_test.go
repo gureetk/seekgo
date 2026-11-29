@@ -107,6 +107,33 @@ func TestBingMarkersOnFixtures(t *testing.T) {
 	}
 }
 
+// The DuckDuckGo markers give the right first look at the real pages: the
+// results page, the challenge page (sent with HTTP 202 for the no-results
+// query) and the 303 that DuckDuckGo answers a query without results with.
+func TestDuckDuckGoMarkersOnFixtures(t *testing.T) {
+	for _, tc := range []struct {
+		file   string
+		status int
+		want   string
+	}{
+		{"web_results.plain.html", 200, "results"},
+		{"web_none-failed.plain.html", 202, "challenge"},
+		{"", 303, "no results (303)"},
+	} {
+		var b []byte
+		if tc.file != "" {
+			var err error
+			b, err = os.ReadFile(filepath.Join("..", "..", "testdata", "duckduckgo", tc.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := verdict(&netx.Response{StatusCode: tc.status, Body: b}, ddgWeb); got != tc.want {
+			t.Errorf("%s (%d): %q, want %q", tc.file, tc.status, got, tc.want)
+		}
+	}
+}
+
 // fakeClient answers every request with the same page.
 type fakeClient struct {
 	body    string

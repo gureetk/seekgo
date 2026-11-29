@@ -14,6 +14,7 @@ import (
 	"github.com/gureetk/seekgo/internal/config"
 	"github.com/gureetk/seekgo/internal/engine"
 	"github.com/gureetk/seekgo/internal/engine/bing"
+	"github.com/gureetk/seekgo/internal/engine/duckduckgo"
 	"github.com/gureetk/seekgo/internal/netx"
 	"github.com/gureetk/seekgo/internal/search"
 )
@@ -22,7 +23,8 @@ import (
 // engine milestone adds its line. An engine that the config names but
 // that is not here is left out without an error.
 var builtEngines = map[string]func() engine.Engine{
-	bing.Name: func() engine.Engine { return bing.New() },
+	bing.Name:       func() engine.Engine { return bing.New() },
+	duckduckgo.Name: func() engine.Engine { return duckduckgo.New() },
 }
 
 // engineSet is the engines a server searches, with a netx client each.
