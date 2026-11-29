@@ -101,15 +101,21 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           GOFLAGS: -modfile=go.release.mod
         run: |
-          name="seekgo-linux-${GOARCH}"
-          go build -trimpath -tags netgo,osusergo \
-            -ldflags "-s -w -X main.version=dev-${GITHUB_SHA::7}" \
-            -o "dist/${name}" ./cmd/seekgo
-          (cd dist && sha256sum "${name}" > "${name}.sha256")
-          file "dist/${name}" | tee /dev/stderr | grep -q 'statically linked'
-          size=$(stat -c %s "dist/${name}")
-          echo "${name}: ${size} bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-          go version -m "dist/${name}" | grep -E '^\s+(go|dep)\s' | tee -a "$GITHUB_STEP_SUMMARY"
+          for cmd in seekgo fetchfixtures; do
+            name="${cmd}-linux-${GOARCH}"
+            go build -trimpath -tags netgo,osusergo \
+              -ldflags "-s -w -X main.version=dev-${GITHUB_SHA::7}" \
+              -o "dist/${name}" "./cmd/${cmd}"
+            (cd dist && sha256sum "${name}" > "${name}.sha256")
+            file "dist/${name}" | tee /dev/stderr | grep -q 'statically linked'
+            size=$(stat -c %s "dist/${name}")
+            echo "${name}: ${size} bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          go version -m "dist/fetchfixtures-linux-${GOARCH}" | grep -E '^\s+(go|dep)\s' | tee -a "$GITHUB_STEP_SUMMARY"
+          # seekgo must not link the full client mode.
+          if go version -m "dist/seekgo-linux-${GOARCH}" | grep -q azuretls; then
+            echo "seekgo links azuretls-client"; exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: seekgo-linux-${{ matrix.goarch }}
@@ -132,8 +138,8 @@ jobs:
           path: dist
       - name: Start the binary from an empty directory, with no config
         run: |
-          (cd dist && sha256sum -c seekgo-linux-amd64.sha256)
-          chmod +x dist/seekgo-linux-amd64
+          (cd dist && sha256sum -c seekgo-linux-amd64.sha256 fetchfixtures-linux-amd64.sha256)
+          chmod +x dist/seekgo-linux-amd64 dist/fetchfixtures-linux-amd64
           docker run -d --name seekgo -p 127.0.0.1:8087:8087 \
             -v "$PWD/dist:/opt/seekgo:ro" -w /srv/empty \
             "${{ matrix.image }}" /opt/seekgo/seekgo-linux-amd64 -listen 0.0.0.0:8087
@@ -150,6 +156,7 @@ jobs:
           curl -fsS http://127.0.0.1:8087/opensearch.xml | grep -q OpenSearchDescription
           docker exec seekgo /opt/seekgo/seekgo-linux-amd64 -listen 0.0.0.0:8087 -healthcheck
           docker exec seekgo /opt/seekgo/seekgo-linux-amd64 -version
+          docker exec seekgo /opt/seekgo/fetchfixtures-linux-amd64 -version
           test -z "$(docker exec seekgo ls -A /srv/empty)"
       - name: Stop with SIGTERM and expect a clean exit
         run: |
@@ -185,6 +192,8 @@ jobs:
           shellcheck -s sh -e SC2034 deploy/seekgo.initd
       - name: install.sh matches deploy/
         run: sh deploy/check-install-sync.sh
+      - name: scripts/ref_probe.py compiles
+        run: python3 -m py_compile scripts/ref_probe.py
 
   service-openrc:
     name: OpenRC service in alpine
@@ -258,6 +267,8 @@ jobs:
           sha256sum -c seekgo-linux-\$ARCH.sha256
           chmod +x seekgo-linux-\$ARCH
           \`\`\`
+
+          \`fetchfixtures-linux-\$ARCH\` is the engine fixture and probe tool, for example \`./fetchfixtures-linux-\$ARCH -probe\`.
 
           To install it as a service (OpenRC on Alpine, or systemd), as root:
 

@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gureetk/seekgo/internal/netx"
+)
+
+func TestTargets(t *testing.T) {
+	files := map[string]bool{}
+	probes := map[string]bool{}
+	for _, tg := range targets {
+		if files[tg.file] {
+			t.Errorf("duplicate file %s", tg.file)
+		}
+		files[tg.file] = true
+		if tg.probe {
+			probes[tg.engine] = true
+			if tg.label == "" {
+				t.Errorf("%s: probe target without a label", tg.file)
+			}
+		}
+		r, err := tg.build(defaultQuery, defaultNoResults)
+		if err != nil || r == nil || !strings.HasPrefix(r.URL, "https://") {
+			t.Errorf("%s: %v %v", tg.file, r, err)
+		}
+	}
+	for _, e := range engineNames {
+		if !probes[e] {
+			t.Errorf("engine %s has no probe target", e)
+		}
+	}
+}
+
+func TestParseFlags(t *testing.T) {
+	var out, errOut bytes.Buffer
+	cfg, err := parseFlags([]string{"-version"}, &out, &errOut)
+	if err != nil || cfg != nil || !strings.HasPrefix(out.String(), "fetchfixtures ") {
+		t.Errorf("-version: %v %v %q", cfg, err, out.String())
+	}
+	cfg, err = parseFlags([]string{"-engine", "brave,bing,brave", "-hide", "Acme, Zurich", "-host-ip", "81.2.69.160", "-probe"}, &out, &errOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(cfg.engines, ",") != "brave,bing" || len(cfg.hide) != 2 || len(cfg.hostIPs) != 1 || !cfg.probe {
+		t.Errorf("got %+v", cfg)
+	}
+	for _, bad := range [][]string{{"-engine", "google"}, {"-host-ip", "nope"}, {"-proxy", "ftp://x"}, {"extra"}} {
+		if _, err := parseFlags(bad, &out, &errOut); err == nil {
+			t.Errorf("%v accepted", bad)
+		}
+	}
+}
+
+func TestVerdict(t *testing.T) {
+	m := markers{results: []string{"b_algo"}, empty: []string{"no hits"}, block: []string{"captcha"}}
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{200, `<li class="b_algo">`, "results"},
+		{200, `<li class="b_algo"> captcha in a script`, "results"},
+		{200, "no hits", "no results"},
+		{200, "solve this captcha", "challenge"},
+		{200, "something else", "no marker"},
+		{429, "", "rate-limited"},
+		{403, "", "blocked"},
+		{303, "", "no results (303)"},
+	} {
+		if got := verdict(&netx.Response{StatusCode: tc.status, Body: []byte(tc.body)}, m); got != tc.want {
+			t.Errorf("%d %q: %q, want %q", tc.status, tc.body, got, tc.want)
+		}
+	}
+}
+
+// fakeClient answers every request with the same page.
+type fakeClient struct {
+	body    string
+	cookies []*http.Cookie
+}
+
+func (f fakeClient) Mode() string { return netx.ModePlain }
+func (f fakeClient) Do(_ context.Context, r *netx.Request) (*netx.Response, error) {
+	return &netx.Response{StatusCode: 200, Proto: "HTTP/2.0", URL: r.URL, Header: http.Header{"Content-Type": {"text/html"}},
+		SetCookies: f.cookies, Body: []byte(f.body)}, nil
+}
+
+func newTestConfig(t *testing.T) (*config, *clients, *bytes.Buffer) {
+	var errOut bytes.Buffer
+	cfg, err := parseFlags([]string{"-engine", "bing", "-delay", "0", "-no-ip-lookup", "-out", t.TempDir()}, &bytes.Buffer{}, &errOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl := &clients{made: map[mode]netx.Client{}, errs: map[mode]error{}}
+	return cfg, cl, &errOut
+}
+
+func TestCaptureWritesRawAndScrubbed(t *testing.T) {
+	cfg, cl, _ := newTestConfig(t)
+	cl.made[plainMode] = fakeClient{
+		body:    `<li class="b_algo">Your IP 81.2.69.160 <a href="/search?q=x&cvid=0123456789ABCDEF0123">x</a> MUIDVALUE0123456789</li>`,
+		cookies: []*http.Cookie{{Name: "MUID", Value: "MUIDVALUE0123456789"}},
+	}
+	if err := capture(context.Background(), cfg, cl); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(cfg.out, "raw", "bing_web.html"))
+	if err != nil || !bytes.Contains(raw, []byte("81.2.69.160")) {
+		t.Fatalf("raw: %v", err)
+	}
+	if hdr, err := os.ReadFile(filepath.Join(cfg.out, "raw", "bing_web.html.headers")); err != nil || !bytes.Contains(hdr, []byte("> GET https://www.bing.com/search?q=rust+programming&adlt=moderate")) {
+		t.Errorf("headers file: %v\n%s", err, hdr)
+	}
+	got, err := os.ReadFile(filepath.Join(cfg.out, "scrubbed", "bing_web.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{"81.2.69.160", "MUIDVALUE0123456789", "0123456789ABCDEF0123"} {
+		if bytes.Contains(got, []byte(leak)) {
+			t.Errorf("scrubbed body holds %q:\n%s", leak, got)
+		}
+	}
+	if !bytes.Contains(got, []byte(`class="b_algo"`)) {
+		t.Errorf("scrubbed body lost its markup:\n%s", got)
+	}
+	if names, _ := os.ReadDir(filepath.Join(cfg.out, "scrubbed")); len(names) != 3 {
+		t.Errorf("want 3 scrubbed bing files, got %d", len(names))
+	}
+}
+
+func TestCaptureFailsOnFetchError(t *testing.T) {
+	cfg, cl, errOut := newTestConfig(t)
+	cl.made[plainMode], cl.errs[plainMode] = nil, errors.New("no network")
+	if err := capture(context.Background(), cfg, cl); err == nil || !strings.Contains(err.Error(), "3 of 3 failed") {
+		t.Errorf("err = %v", err)
+	}
+	if !strings.Contains(errOut.String(), "no network") {
+		t.Errorf("log: %s", errOut.String())
+	}
+}
+
+func TestShortErr(t *testing.T) {
+	for in, want := range map[string]string{
+		`Get "https://www.bing.com/x": dial tcp: lookup www.bing.com: no such host`:    "error: DNS: no such host",
+		"netx/full: failed to dial: dial tcp 1.2.3.4:443: connect: connection refused": "error: connection refused",
+		"timeout: no recent network activity":                                          "error: timeout (no QUIC reply)",
+		"netx/full: something odd happened in the middle of it":                        "error: something odd happened in the...",
+	} {
+		if got := shortErr(errors.New(in)); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}

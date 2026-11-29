@@ -28,6 +28,32 @@ wget https://github.com/gureetk/seekgo/releases/download/dev/seekgo-linux-$ARCH 
 sha256sum -c seekgo-linux-$ARCH.sha256 && chmod +x seekgo-linux-$ARCH
 ```
 
+## Engine probe and fixtures
+
+`fetchfixtures` is published next to `seekgo` in the `dev` pre-release. It
+sends each engine's real requests with the client that engine uses.
+
+```sh
+ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+wget https://github.com/gureetk/seekgo/releases/download/dev/fetchfixtures-linux-$ARCH \
+     https://github.com/gureetk/seekgo/releases/download/dev/fetchfixtures-linux-$ARCH.sha256
+sha256sum -c fetchfixtures-linux-$ARCH.sha256 && chmod +x fetchfixtures-linux-$ARCH
+
+# One request per engine and category in every client mode, as a table.
+./fetchfixtures-linux-$ARCH -probe
+
+# Save fixtures: raw/ keeps the responses and headers on this host,
+# scrubbed/ holds bodies that are safe to share.
+./fetchfixtures-linux-$ARCH -out fixtures -hide "YourTown,YourISP"
+```
+
+The scrub replaces every public IP address, every cookie value a server
+set, session tokens and the places engines guess for the host, and fails
+the run if anything is left. `-engine brave,bing` limits the run, and
+`-help` lists the other flags. If an engine fails in every mode but works
+in a browser on the same IP, `scripts/ref_probe.py <engine>` sends the same
+request with curl_cffi (see its header for setup).
+
 ## Install on Alpine (OpenRC)
 
 As root on the Alpine host or LXC:

@@ -1,0 +1,578 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Command fetchfixtures sends each engine's real requests with the client
+// that engine uses and saves what comes back, for parser tests.
+//
+// It writes two folders under -out: raw/, the responses with their
+// headers, which stay on the host, and scrubbed/, bodies with addresses,
+// cookie values, session tokens and places removed, which are safe to
+// share. A body that still holds one after the scrub is not written, and
+// the run fails.
+//
+// With -probe it saves nothing: it sends one request per engine and
+// category in every client mode (plain, full over HTTP/2, full over
+// HTTP/3) and prints a table of what each got.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/gureetk/seekgo/internal/cacerts"
+	"github.com/gureetk/seekgo/internal/engine"
+	"github.com/gureetk/seekgo/internal/engine/bing"
+	"github.com/gureetk/seekgo/internal/engine/brave"
+	"github.com/gureetk/seekgo/internal/engine/duckduckgo"
+	"github.com/gureetk/seekgo/internal/engine/mojeek"
+	"github.com/gureetk/seekgo/internal/netx"
+	"github.com/gureetk/seekgo/internal/netx/full"
+	"github.com/gureetk/seekgo/internal/scrub"
+)
+
+var version = "dev"
+
+// Defaults for the two queries: one with results, one without.
+const (
+	defaultQuery     = "rust programming"
+	defaultNoResults = "qxzvbnmlkjh wpqrtyzxv fjdkslaqp"
+)
+
+// mode is a client mode as the probe table shows it.
+type mode struct {
+	name  string // column title
+	mode  string
+	http3 bool
+}
+
+var modes = []mode{
+	{"plain", netx.ModePlain, false},
+	{"full HTTP/2", netx.ModeFull, false},
+	{"full HTTP/3", netx.ModeFull, true},
+}
+
+// target is one request fetchfixtures can send.
+type target struct {
+	engine string
+	label  string // for the probe table
+	file   string // fixture file name; "" for probe-only targets
+	probe  bool   // part of the probe
+	// build returns the request, given the query with results and the one
+	// without.
+	build func(q, none string) (*netx.Request, error)
+	mode  mode
+	// exempt pages skip the scrub's session-token rules.
+	exempt  bool
+	markers markers
+}
+
+// markers are plain substrings that suggest what a page is. They are a
+// first look for the probe, not a parser.
+type markers struct {
+	results []string
+	empty   []string
+	block   []string
+}
+
+func query(text string, cat engine.Category, page int) engine.Query {
+	return engine.Query{Text: text, Category: cat, Page: page, SafeSearch: engine.SafeModerate}
+}
+
+func web(fn func(engine.Query) (*netx.Request, error), page int, none bool) func(q, n string) (*netx.Request, error) {
+	return func(q, n string) (*netx.Request, error) {
+		if none {
+			q = n
+		}
+		return fn(query(q, engine.Web, page))
+	}
+}
+
+func images(fn func(engine.Query) (*netx.Request, error)) func(q, n string) (*netx.Request, error) {
+	return func(q, _ string) (*netx.Request, error) { return fn(query(q, engine.Images, 1)) }
+}
+
+var (
+	plainMode = modes[0]
+	braveMode = modes[2]
+)
+
+var (
+	bingWeb    = markers{results: []string{`class="b_algo"`}, block: []string{"captcha"}}
+	bingImages = markers{results: []string{`class="iusc"`}, block: []string{"captcha"}}
+	ddgWeb     = markers{results: []string{"web-result"}, block: []string{"challenge-form", "anomaly-modal"}}
+	braveWeb   = markers{results: []string{"results:[{"}, empty: []string{"noResults:!0", "noResults:true"}, block: []string{"captcha"}}
+	mojeekWeb  = markers{results: []string{"results-standard"}, block: []string{"altcha", "captcha"}}
+)
+
+var targets = []target{
+	{engine: bing.Name, label: "bing web", file: "bing_web.html", probe: true, build: web(bing.BuildRequest, 1, false), mode: plainMode, markers: bingWeb},
+	{engine: bing.Name, file: "bing_web_none.html", build: web(bing.BuildRequest, 1, true), mode: plainMode, markers: bingWeb},
+	{engine: bing.Name, label: "bing images", file: "bing_images.html", probe: true, build: images(bing.BuildRequest), mode: plainMode, markers: bingImages},
+
+	{engine: duckduckgo.Name, label: "duckduckgo web", file: "duckduckgo_web.html", probe: true, build: web(duckduckgo.BuildRequest, 1, false), mode: plainMode, markers: ddgWeb},
+	{engine: duckduckgo.Name, file: "duckduckgo_web_none.html", build: web(duckduckgo.BuildRequest, 1, true), mode: plainMode, markers: ddgWeb},
+
+	{engine: brave.Name, label: "brave web", file: "brave_web.html", probe: true, build: web(brave.BuildRequest, 1, false), mode: braveMode, markers: braveWeb},
+	{engine: brave.Name, file: "brave_web_p2.html", build: web(brave.BuildRequest, 2, false), mode: braveMode, markers: braveWeb},
+	{engine: brave.Name, file: "brave_web_none.html", build: web(brave.BuildRequest, 1, true), mode: braveMode, markers: braveWeb},
+	{engine: brave.Name, label: "brave images", file: "brave_images.html", probe: true, build: images(brave.BuildRequest), mode: braveMode, markers: braveWeb},
+
+	{engine: mojeek.Name, label: "mojeek challenge", file: "mojeek_challenge.json", probe: true, exempt: true, mode: plainMode,
+		build:   func(_, _ string) (*netx.Request, error) { return mojeek.ChallengeRequest(), nil },
+		markers: markers{results: []string{`"algorithm"`}, block: []string{"captcha"}}},
+	{engine: mojeek.Name, file: "mojeek_preferences.html", mode: plainMode,
+		build:   func(_, _ string) (*netx.Request, error) { return mojeek.PreferencesRequest(), nil },
+		markers: markers{results: []string{"<form"}}},
+	{engine: mojeek.Name, label: "mojeek web, no token", file: "mojeek_web_nocookie.html", probe: true, build: web(mojeek.BuildRequest, 1, false), mode: plainMode, markers: mojeekWeb},
+}
+
+var engineNames = []string{bing.Name, brave.Name, duckduckgo.Name, mojeek.Name}
+
+type config struct {
+	engines   []string
+	out       string
+	probe     bool
+	query     string
+	none      string
+	proxy     string
+	ipv4      bool
+	timeout   time.Duration
+	delay     time.Duration
+	hide      []string
+	hostIPs   []netip.Addr
+	noLookup  bool
+	stdout    io.Writer
+	stderr    io.Writer
+	lookupURL [2]string
+}
+
+func main() {
+	cfg, err := parseFlags(os.Args[1:], os.Stdout, os.Stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "fetchfixtures:", err)
+		os.Exit(2)
+	}
+	if cfg == nil {
+		return // -version
+	}
+	if err := runMain(context.Background(), cfg); err != nil {
+		fmt.Fprintln(os.Stderr, "fetchfixtures:", err)
+		os.Exit(1)
+	}
+}
+
+func parseFlags(args []string, stdout, stderr io.Writer) (*config, error) {
+	fs := flag.NewFlagSet("fetchfixtures", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	cfg := &config{stdout: stdout, stderr: stderr,
+		lookupURL: [2]string{"https://api.ipify.org", "https://api6.ipify.org"}}
+	enginesFlag := fs.String("engine", "all", "engines to fetch, comma-separated: "+strings.Join(engineNames, ", ")+", or all")
+	fs.StringVar(&cfg.out, "out", "fixtures", "folder for raw/ and scrubbed/")
+	fs.BoolVar(&cfg.probe, "probe", false, "send each engine's requests in every client mode, print a table and save nothing")
+	fs.StringVar(&cfg.query, "q", defaultQuery, "query that should have results")
+	fs.StringVar(&cfg.none, "none", defaultNoResults, "query that should have none")
+	fs.StringVar(&cfg.proxy, "proxy", "", "proxy URL for every request: http://, https://, socks5:// or socks5h:// (not for HTTP/3)")
+	fs.BoolVar(&cfg.ipv4, "ipv4", false, "use IPv4 only")
+	fs.DurationVar(&cfg.timeout, "timeout", 20*time.Second, "time limit per request")
+	fs.DurationVar(&cfg.delay, "delay", 3*time.Second, "pause between requests")
+	hide := fs.String("hide", "", "extra words to blank in scrubbed bodies, comma-separated (a city, a provider)")
+	hostIP := fs.String("host-ip", "", "the host's public addresses, comma-separated, instead of looking them up")
+	fs.BoolVar(&cfg.noLookup, "no-ip-lookup", false, "do not look up the host's public addresses (every public address is still scrubbed)")
+	showVersion := fs.Bool("version", false, "print the version and exit")
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	if fs.NArg() > 0 {
+		return nil, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if *showVersion {
+		fmt.Fprintln(stdout, "fetchfixtures", version)
+		return nil, nil
+	}
+	engines, err := parseEngines(*enginesFlag)
+	if err != nil {
+		return nil, err
+	}
+	cfg.engines = engines
+	for _, w := range strings.Split(*hide, ",") {
+		if w = strings.TrimSpace(w); w != "" {
+			cfg.hide = append(cfg.hide, w)
+		}
+	}
+	for _, s := range strings.Split(*hostIP, ",") {
+		if s = strings.TrimSpace(s); s == "" {
+			continue
+		}
+		a, err := netip.ParseAddr(s)
+		if err != nil {
+			return nil, fmt.Errorf("-host-ip: %w", err)
+		}
+		cfg.hostIPs = append(cfg.hostIPs, a)
+	}
+	if _, err := netx.ParseProxy(cfg.proxy); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+func parseEngines(s string) ([]string, error) {
+	if strings.TrimSpace(s) == "all" {
+		return engineNames, nil
+	}
+	var out []string
+	for _, e := range strings.Split(s, ",") {
+		e = strings.TrimSpace(e)
+		if !slices.Contains(engineNames, e) {
+			return nil, fmt.Errorf("-engine: unknown engine %q (want %s or all)", e, strings.Join(engineNames, ", "))
+		}
+		if !slices.Contains(out, e) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// clients makes each client mode once, when first needed.
+type clients struct {
+	opts netx.Options
+	made map[mode]netx.Client
+	errs map[mode]error
+}
+
+func (c *clients) get(m mode) (netx.Client, error) {
+	if cl, ok := c.made[m]; ok {
+		return cl, c.errs[m]
+	}
+	var cl netx.Client
+	var err error
+	if m.mode == netx.ModePlain {
+		cl, err = netx.NewPlain(c.opts)
+	} else {
+		cl, err = full.New(c.opts, m.http3)
+	}
+	c.made[m], c.errs[m] = cl, err
+	return cl, err
+}
+
+func runMain(ctx context.Context, cfg *config) error {
+	if fallback, err := cacerts.Install(); err != nil {
+		return err
+	} else if fallback {
+		fmt.Fprintln(cfg.stderr, "fetchfixtures: the host has no CA roots; using the embedded bundle")
+	}
+	cl := &clients{
+		opts: netx.Options{Proxy: cfg.proxy, ForceIPv4: cfg.ipv4},
+		made: map[mode]netx.Client{},
+		errs: map[mode]error{},
+	}
+	if cfg.probe {
+		return probe(ctx, cfg, cl)
+	}
+	return capture(ctx, cfg, cl)
+}
+
+func selected(cfg *config, probeOnly bool) []target {
+	var out []target
+	for _, t := range targets {
+		if slices.Contains(cfg.engines, t.engine) && (!probeOnly || t.probe) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func send(ctx context.Context, cfg *config, c netx.Client, t target) (*netx.Response, *netx.Request, error) {
+	req, err := t.build(cfg.query, cfg.none)
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, cfg.timeout)
+	defer cancel()
+	resp, err := c.Do(ctx, req)
+	return resp, req, err
+}
+
+// verdict says what a response looks like, from its status and markers.
+func verdict(resp *netx.Response, m markers) string {
+	body := string(resp.Body)
+	has := func(subs []string) bool {
+		for _, s := range subs {
+			if strings.Contains(body, s) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return "rate-limited"
+	case resp.StatusCode == http.StatusForbidden:
+		return "blocked"
+	case resp.StatusCode == http.StatusSeeOther:
+		return "no results (303)"
+	case has(m.results):
+		return "results"
+	case has(m.empty):
+		return "no results"
+	case has(m.block):
+		return "challenge"
+	}
+	return "no marker"
+}
+
+func shortProto(p string) string {
+	switch p {
+	case "HTTP/1.1":
+		return "h1"
+	case "HTTP/2.0":
+		return "h2"
+	case "HTTP/3.0":
+		return "h3"
+	}
+	return p
+}
+
+func size(n int) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	return fmt.Sprintf("%d KB", (n+512)/1024)
+}
+
+func shortErr(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "error: timeout"
+	case errors.Is(err, full.ErrHTTP3Proxy):
+		return "n/a with a proxy"
+	case errors.Is(err, netx.ErrBodyTooLarge):
+		return "error: body over 2 MB"
+	case errors.Is(err, netx.ErrTooManyRedirects):
+		return "error: too many redirects"
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	s := err.Error()
+	for _, c := range []struct{ sub, short string }{
+		{"no such host", "DNS: no such host"},
+		{"lookup ", "DNS lookup failed"},
+		{"connection refused", "connection refused"},
+		{"network is unreachable", "network unreachable"},
+		{"no recent network activity", "timeout (no QUIC reply)"},
+		{"timeout", "timeout"},
+		{"certificate", "certificate refused"},
+		{"connection reset", "connection reset"},
+	} {
+		if strings.Contains(s, c.sub) {
+			return "error: " + c.short
+		}
+	}
+	s = strings.TrimPrefix(s, "netx/full: ")
+	if len(s) > 32 {
+		s = s[:29] + "..."
+	}
+	return "error: " + s
+}
+
+func probe(ctx context.Context, cfg *config, cl *clients) error {
+	ts := selected(cfg, true)
+	fmt.Fprintf(cfg.stdout, "fetchfixtures %s -probe at %s, query %q\n", version, time.Now().UTC().Format(time.RFC3339), cfg.query)
+	fmt.Fprintln(cfg.stdout, "* marks the mode each engine uses. A cell is status, protocol, size and a first look by markers.")
+	fmt.Fprintln(cfg.stdout)
+	tw := tabwriter.NewWriter(cfg.stdout, 2, 8, 3, ' ', 0)
+	fmt.Fprintln(cfg.stderr, "probing; the table follows when every request is done")
+	head := []string{"target"}
+	for _, m := range modes {
+		head = append(head, m.name)
+	}
+	fmt.Fprintln(tw, strings.Join(head, "\t"))
+	first := true
+	for _, t := range ts {
+		row := []string{t.label}
+		for _, m := range modes {
+			if !first {
+				sleep(ctx, cfg.delay)
+			}
+			first = false
+			cell := ""
+			c, err := cl.get(m)
+			if err == nil {
+				var resp *netx.Response
+				resp, _, err = send(ctx, cfg, c, t)
+				if err == nil {
+					cell = fmt.Sprintf("%d %s %s %s", resp.StatusCode, shortProto(resp.Proto), size(len(resp.Body)), verdict(resp, t.markers))
+				}
+			}
+			if err != nil {
+				cell = shortErr(err)
+			}
+			if m == t.mode {
+				cell = "* " + cell
+			}
+			fmt.Fprintf(cfg.stderr, "  %s, %s: %s\n", t.label, m.name, cell)
+			row = append(row, cell)
+		}
+		fmt.Fprintln(tw, strings.Join(row, "\t"))
+	}
+	fmt.Fprintln(cfg.stderr)
+	return tw.Flush()
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+func capture(ctx context.Context, cfg *config, cl *clients) error {
+	rawDir := filepath.Join(cfg.out, "raw")
+	scrubbedDir := filepath.Join(cfg.out, "scrubbed")
+	if err := os.MkdirAll(rawDir, 0o700); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(scrubbedDir, 0o755); err != nil {
+		return err
+	}
+
+	var failed []string
+	var pages []scrub.Page
+	var cookieValues []string
+	for i, t := range selected(cfg, false) {
+		if i > 0 {
+			sleep(ctx, cfg.delay)
+		}
+		c, err := cl.get(t.mode)
+		var resp *netx.Response
+		var req *netx.Request
+		if err == nil {
+			resp, req, err = send(ctx, cfg, c, t)
+		}
+		if err != nil {
+			fmt.Fprintf(cfg.stderr, "%-26s %s\n", t.file, shortErr(err))
+			failed = append(failed, t.file)
+			continue
+		}
+		fmt.Fprintf(cfg.stderr, "%-26s %d %s %s %s\n", t.file, resp.StatusCode, shortProto(resp.Proto), size(len(resp.Body)), verdict(resp, t.markers))
+		if err := os.WriteFile(filepath.Join(rawDir, t.file), resp.Body, 0o600); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(rawDir, t.file+".headers"), headersFile(t, req, resp), 0o600); err != nil {
+			return err
+		}
+		for _, ck := range resp.SetCookies {
+			cookieValues = append(cookieValues, ck.Value)
+		}
+		pages = append(pages, scrub.Page{Name: t.file, Body: resp.Body, Exempt: t.exempt})
+	}
+
+	hostIPs := cfg.hostIPs
+	if len(hostIPs) == 0 && !cfg.noLookup {
+		hostIPs = lookupHost(ctx, cfg, cl)
+	}
+	s := scrub.New(scrub.Options{HostIPs: hostIPs, Hide: cfg.hide})
+	s.AddCookieValues(cookieValues...)
+	for _, p := range pages {
+		s.Learn(p)
+	}
+	for _, p := range pages {
+		out, err := s.Scrub(p)
+		if err != nil {
+			fmt.Fprintln(cfg.stderr, err, "(not written)")
+			failed = append(failed, p.Name)
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(scrubbedDir, p.Name), out, 0o644); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(cfg.stderr, "raw responses (keep on this host): %s\nscrubbed bodies (safe to share): %s\n", rawDir, scrubbedDir)
+	if len(failed) > 0 {
+		return fmt.Errorf("%d of %d failed: %s", len(failed), len(selected(cfg, false)), strings.Join(failed, ", "))
+	}
+	return nil
+}
+
+// headersFile describes a request and its response, for raw/.
+func headersFile(t target, req *netx.Request, resp *netx.Response) []byte {
+	var b strings.Builder
+	method := req.Method
+	if method == "" {
+		method = http.MethodGet
+	}
+	fmt.Fprintf(&b, "# %s, client %s, %s\n", t.engine, t.mode.name, time.Now().UTC().Format(time.RFC3339))
+	fmt.Fprintf(&b, "> %s %s\n", method, req.URL)
+	for _, k := range sortedKeys(req.Header) {
+		for _, v := range req.Header[k] {
+			fmt.Fprintf(&b, "> %s: %s\n", k, v)
+		}
+	}
+	if c := netx.CookieHeader(req.Cookies); c != "" {
+		fmt.Fprintf(&b, "> Cookie: %s\n", c)
+	}
+	if len(req.Body) > 0 {
+		fmt.Fprintf(&b, "> (body) %s\n", req.Body)
+	}
+	fmt.Fprintf(&b, "< %s %d\n< (final URL) %s\n", resp.Proto, resp.StatusCode, resp.URL)
+	for _, k := range sortedKeys(resp.Header) {
+		for _, v := range resp.Header[k] {
+			fmt.Fprintf(&b, "< %s: %s\n", k, v)
+		}
+	}
+	for _, ck := range resp.SetCookies {
+		fmt.Fprintf(&b, "< (set along the way) %s\n", ck.String())
+	}
+	return []byte(b.String())
+}
+
+func sortedKeys(h http.Header) []string {
+	keys := make([]string, 0, len(h))
+	for k := range h {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// lookupHost asks a public service for the host's own addresses, IPv4 and
+// IPv6. Either may fail; that is not an error.
+func lookupHost(ctx context.Context, cfg *config, cl *clients) []netip.Addr {
+	var out []netip.Addr
+	for i, u := range cfg.lookupURL {
+		opts := cl.opts
+		opts.ForceIPv4 = i == 0
+		c, err := netx.NewPlain(opts)
+		if err != nil {
+			continue
+		}
+		lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		resp, err := c.Do(lctx, &netx.Request{URL: u})
+		cancel()
+		if err != nil || resp.StatusCode != http.StatusOK {
+			continue
+		}
+		if a, err := netip.ParseAddr(strings.TrimSpace(string(resp.Body))); err == nil {
+			out = append(out, a)
+		}
+	}
+	if len(out) == 0 {
+		fmt.Fprintln(cfg.stderr, "fetchfixtures: could not look up the host's addresses; every public address is still scrubbed")
+	}
+	return out
+}
