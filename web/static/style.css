@@ -307,6 +307,63 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
 .infobox .more { font-size: 12.5px; font-weight: 700; color: var(--link-accent); }
 .infobox .source { margin-top: 6px; font-size: 12px; color: var(--muted); }
 
+.notice a { color: var(--link-accent); }
+
+/* Engines */
+
+.page-title { margin: 0 0 24px; font-size: 18px; font-weight: 700; color: var(--title); }
+.engine {
+  margin: 0 0 24px;
+  padding: 16px 20px 18px;
+  border: 1px solid var(--box-rule);
+}
+.engine h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  margin: 0 0 14px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--strong);
+}
+.state {
+  padding: 2px 8px;
+  border: 1px solid var(--field-border);
+  border-radius: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.state-degraded { border-color: var(--accent); color: var(--link-accent); }
+.state-suspended { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.engine dl {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.engine dt { color: var(--muted); }
+.engine dd { margin: 0; overflow-wrap: anywhere; }
+.engine .warn { margin: 14px 0 0; }
+.engine form { margin: 16px 0 0; }
+.engine button {
+  height: 44px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.engine button:hover { filter: var(--accent-hover); }
+
 /* Once the infobox no longer fits beside the list, it goes above it. */
 @media (max-width: 931px) {
   .infobox { order: -1; flex-basis: 100%; max-width: 660px; }
@@ -317,4 +374,6 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
   .search button { padding: 0 18px; }
   .bar-in, .tabs { padding-left: 16px; padding-right: 16px; }
   .wrap { padding: 20px 16px 40px; }
+  .engine dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .engine dd { margin-bottom: 8px; }
 }

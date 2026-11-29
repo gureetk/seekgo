@@ -81,7 +81,7 @@ func TestEveryEngineSuspended(t *testing.T) {
 	w := get(t, s.Handler(), "/search?q=go", nil)
 	body := w.Body.String()
 	if w.Code != http.StatusBadGateway || !strings.Contains(body, "No search engine answered.") ||
-		!strings.Contains(body, `<p class="notice" role="status">No answer from Bing, Other.</p>`) {
+		!strings.Contains(body, `<p class="notice" role="status">No answer from Bing, Other. <a href="/engines">engine status</a></p>`) {
 		t.Fatalf("status %d:\n%s", w.Code, body)
 	}
 	if len(a.queries()) != 1 || len(b.queries()) != 1 {

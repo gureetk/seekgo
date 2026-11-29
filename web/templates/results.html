@@ -11,7 +11,7 @@
 <div class="wrap">
 <main id="main" class="list">
 {{- with .Notice}}
-<p class="notice" role="status">{{.}}</p>
+<p class="notice" role="status">{{.}} <a href="/engines">{{t "results.engine_status"}}</a></p>
 {{- end}}
 {{- range .Results}}
 <article class="result">

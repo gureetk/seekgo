@@ -9,7 +9,7 @@
 <h1 class="error">{{t "errors.heading" .Code}}</h1>
 <p class="none">{{.Message}}</p>
 {{- with .Notice}}
-<p class="notice" role="status">{{.}}</p>
+<p class="notice" role="status">{{.}} <a href="/engines">{{t "results.engine_status"}}</a></p>
 {{- end}}
 </main>
 </div>

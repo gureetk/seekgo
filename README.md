@@ -174,6 +174,15 @@ suspension) and `cap`:
 | `[health.timeout]` (also 5xx and connection errors) | 3 | 30s | 5m |
 | `[health.parse]` | 3 | 10m | 1h |
 
+`/engines` shows each engine's state, when a suspension ends, the last
+error (without the search text), the success rate and median latency of
+its latest searches, and a warning when it keeps finding nothing while
+another engine has results, which can be a soft block. A suspended
+engine has a Retry now button, which clears the suspension. The button
+works only from Seekgo's own pages: behind a reverse proxy, pass the
+original `Host` header on, or list the proxy in `trusted_proxies` and
+send `X-Forwarded-Host`.
+
 Search text is not logged unless `server.log_queries = true`; engine
 errors are logged with it cut out. Note that a reverse proxy in front of Seekgo
 logs GET query strings by default.

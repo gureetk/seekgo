@@ -176,6 +176,10 @@ func New(rules Rules, now func() time.Time) *Tracker {
 	return &Tracker{rules: rules, now: now, engines: map[string]*record{}}
 }
 
+// Now returns the Tracker's clock reading, so a page can show how long a
+// suspension has left.
+func (t *Tracker) Now() time.Time { return t.now() }
+
 func (t *Tracker) get(id string) *record {
 	r, ok := t.engines[id]
 	if !ok {

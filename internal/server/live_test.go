@@ -141,7 +141,7 @@ func TestLiveSearchPartialFailure(t *testing.T) {
 	if w.Code != http.StatusOK || strings.Count(body, `<article class="result">`) != 1 {
 		t.Fatalf("status %d:\n%s", w.Code, body)
 	}
-	if !strings.Contains(body, `<p class="notice" role="status">No answer from Slow, Blocked.</p>`) {
+	if !strings.Contains(body, `<p class="notice" role="status">No answer from Slow, Blocked. <a href="/engines">engine status</a></p>`) {
 		t.Errorf("notice missing or wrong:\n%s", body)
 	}
 }
@@ -174,7 +174,7 @@ func TestLiveSearchEveryEngineFailed(t *testing.T) {
 		`<a class="brand" href="/">Seekgo</a>`,
 		`value="rust lang"`,
 		"No search engine answered.",
-		`<p class="notice" role="status">No answer from Bing, Slow.</p>`,
+		`<p class="notice" role="status">No answer from Bing, Slow. <a href="/engines">engine status</a></p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("502 page lacks %q", want)

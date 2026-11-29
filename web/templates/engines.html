@@ -1,0 +1,40 @@
+{{/* SPDX-License-Identifier: AGPL-3.0-or-later */ -}}
+{{/* /engines, look B: each enabled engine's health, with Retry now for a suspended one. */ -}}
+{{template "head" (t "engines.title")}}
+<body class="serp">
+{{template "skip"}}
+{{template "bar" ""}}
+<div class="wrap">
+<main id="main" class="list">
+<h1 class="page-title">{{t "engines.heading"}}</h1>
+{{- with .Notice}}
+<p class="notice" role="status">{{.}}</p>
+{{- end}}
+{{- range .Engines}}
+<section class="engine" aria-labelledby="engine-{{.ID}}">
+<h2 id="engine-{{.ID}}">{{.Name}} <span class="state state-{{.State}}">{{.StateText}}</span></h2>
+<dl>
+{{- with .Until}}
+<dt>{{t "engines.until_label"}}</dt><dd>{{.}}</dd>
+{{- end}}
+<dt>{{t "engines.last_error"}}</dt><dd>{{.LastError}}</dd>
+<dt>{{t "engines.success_rate"}}</dt><dd>{{.SuccessRate}}</dd>
+<dt>{{t "engines.latency"}}</dt><dd>{{.Latency}}</dd>
+</dl>
+{{- with .SoftBlock}}
+<p class="notice warn">{{.}}</p>
+{{- end}}
+{{- if .Until}}
+<form method="post" action="/engines">
+<input type="hidden" name="engine" value="{{.ID}}">
+<button type="submit">{{t "engines.retry"}}</button>
+</form>
+{{- end}}
+</section>
+{{- else}}
+<p class="none">{{t "engines.none_enabled"}}</p>
+{{- end}}
+</main>
+</div>
+</body>
+</html>
