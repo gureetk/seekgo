@@ -5,9 +5,9 @@
 // and exports a pure BuildRequest(Query). This package never imports those
 // sub-packages.
 //
-// M3 starts it with the Query type, with only the fields the request
-// builders read, as the plan's Engine interface lists them. M4 adds the
-// Engine interface, the Result type and the typed errors.
+// The package holds the Engine interface (engine.go), the Query type
+// (this file), the Result type, the typed errors and the outcome of one
+// engine's part of a search (errors.go), and the Registry.
 package engine
 
 import "errors"
@@ -52,6 +52,14 @@ func (q Query) PageNumber() int {
 		return 1
 	}
 	return q.Page
+}
+
+// CategoryOrWeb returns Category, with "" read as Web.
+func (q Query) CategoryOrWeb() Category {
+	if q.Category == "" {
+		return Web
+	}
+	return q.Category
 }
 
 // IsImages reports whether the query asks for images.
