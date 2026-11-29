@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// sample is the plan's sample config, unchanged.
+const sample = `[server]
+listen = "127.0.0.1:8087"   # the container image sets SEEKGO_LISTEN=0.0.0.0:8087
+trusted_proxies = []        # only these peers may set X-Forwarded-For
+secret = ""                 # HMAC key for the image proxy; random per start if empty
+
+[search]
+timeout = "4s"
+ranking = "score"           # score | interleave | sequential
+order = ["brave", "bing", "duckduckgo", "mojeek"]
+cache_ttl = "10m"
+cache_entries = 500
+
+[outbound]
+client = "plain"            # plain | full
+rate = "20/m"               # per engine, burst 5
+
+[engines.brave]
+enabled = true
+weight = 1.0
+client = "full"             # Brave answers only a Chrome-like client over HTTP/3
+http3 = true
+
+[engines.duckduckgo]
+weight = 0.5                # largely Bing-sourced, so it counts for half
+
+[imgproxy]
+cache_dir = "/var/cache/seekgo"   # runs without a disk cache if this is not writable
+`
+
+func noEnv(string) string { return "" }
+
+func envMap(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
+func writeFile(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// withDefaultPath points DefaultPath at p for the test.
+func withDefaultPath(t *testing.T, p string) {
+	t.Helper()
+	old := DefaultPath
+	DefaultPath = p
+	t.Cleanup(func() { DefaultPath = old })
+}
+
+func TestDefaultsAreValid(t *testing.T) {
+	if err := Defaults().Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSampleEqualsDefaults(t *testing.T) {
+	cfg, err := parse([]byte(sample), Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, Defaults()) {
+		t.Errorf("sample config differs from defaults:\n got %+v\nwant %+v", cfg, Defaults())
+	}
+}
+
+func TestNoFileUsesDefaults(t *testing.T) {
+	withDefaultPath(t, filepath.Join(t.TempDir(), "missing.toml"))
+	cfg, path, err := Load("", noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "" {
+		t.Errorf("path = %q, want none", path)
+	}
+	if !reflect.DeepEqual(cfg, Defaults()) {
+		t.Error("config without a file differs from defaults")
+	}
+}
+
+func TestLookupOrder(t *testing.T) {
+	dir := t.TempDir()
+	flagFile := writeFile(t, dir, "flag.toml", "[server]\nlisten = \"127.0.0.1:1001\"\n")
+	envFile := writeFile(t, dir, "env.toml", "[server]\nlisten = \"127.0.0.1:1002\"\n")
+	defFile := writeFile(t, dir, "default.toml", "[server]\nlisten = \"127.0.0.1:1003\"\n")
+	withDefaultPath(t, defFile)
+
+	tests := []struct {
+		name, flag, env, wantPath, wantListen string
+	}{
+		{"flag wins", flagFile, envFile, flagFile, "127.0.0.1:1001"},
+		{"env next", "", envFile, envFile, "127.0.0.1:1002"},
+		{"default last", "", "", defFile, "127.0.0.1:1003"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, path, err := Load(tt.flag, envMap(map[string]string{EnvConfig: tt.env}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if path != tt.wantPath || cfg.Server.Listen != tt.wantListen {
+				t.Errorf("got %s from %s, want %s from %s", cfg.Server.Listen, path, tt.wantListen, tt.wantPath)
+			}
+		})
+	}
+}
+
+func TestMissingExplicitFileIsAnError(t *testing.T) {
+	withDefaultPath(t, filepath.Join(t.TempDir(), "missing.toml"))
+	missing := filepath.Join(t.TempDir(), "nope.toml")
+	if _, _, err := Load(missing, noEnv); err == nil || !strings.Contains(err.Error(), "-config") {
+		t.Errorf("flag: err = %v, want a -config error", err)
+	}
+	if _, _, err := Load("", envMap(map[string]string{EnvConfig: missing})); err == nil || !strings.Contains(err.Error(), EnvConfig) {
+		t.Errorf("env: err = %v, want a %s error", err, EnvConfig)
+	}
+}
+
+func TestPartialFileKeepsDefaults(t *testing.T) {
+	p := writeFile(t, t.TempDir(), "c.toml", `
+[search]
+timeout = "2500ms"
+
+[engines.brave]
+weight = 2.0
+`)
+	cfg, _, err := Load(p, noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Search.Timeout.Std() != 2500*time.Millisecond {
+		t.Errorf("timeout = %s", cfg.Search.Timeout)
+	}
+	if cfg.Search.Ranking != "score" || cfg.Search.CacheEntries != 500 {
+		t.Errorf("other [search] keys lost their defaults: %+v", cfg.Search)
+	}
+	b := cfg.Engines["brave"]
+	if b.Weight != 2.0 || b.Client != "full" || !b.HTTP3 || !b.Enabled {
+		t.Errorf("brave = %+v, want weight 2 and the other defaults", b)
+	}
+	if cfg.Engines["duckduckgo"].Weight != 0.5 {
+		t.Errorf("duckduckgo lost its default weight")
+	}
+}
+
+func TestUnknownKeysAreErrors(t *testing.T) {
+	for _, body := range []string{
+		"[server]\nlisen = \"127.0.0.1:8087\"\n",
+		"[serve]\nlisten = \"127.0.0.1:8087\"\n",
+		"[engines.brave]\nhttp2 = true\n",
+		"top = 1\n",
+	} {
+		p := writeFile(t, t.TempDir(), "c.toml", body)
+		_, _, err := Load(p, noEnv)
+		if err == nil || !strings.Contains(err.Error(), "unknown key") {
+			t.Errorf("%q: err = %v, want an unknown key error", body, err)
+		}
+	}
+}
+
+func TestUnknownEngineIsAnError(t *testing.T) {
+	p := writeFile(t, t.TempDir(), "c.toml", "[engines.google]\nenabled = true\n")
+	if _, _, err := Load(p, noEnv); err == nil || !strings.Contains(err.Error(), "unknown engine") {
+		t.Errorf("err = %v, want an unknown engine error", err)
+	}
+}
+
+func TestEnvOverrides(t *testing.T) {
+	p := writeFile(t, t.TempDir(), "c.toml", "[server]\nlisten = \"127.0.0.1:1001\"\n")
+	cfg, _, err := Load(p, envMap(map[string]string{
+		"SEEKGO_LISTEN":             "0.0.0.0:8087",
+		"SEEKGO_TRUSTED_PROXIES":    "10.0.0.1, 192.168.0.0/16",
+		"SEEKGO_SECRET":             "s3cret",
+		"SEEKGO_LOG_LEVEL":          "debug",
+		"SEEKGO_LOG_QUERIES":        "true",
+		"SEEKGO_SEARCH_TIMEOUT":     "3s",
+		"SEEKGO_OUTBOUND_CLIENT":    "full",
+		"SEEKGO_IMGPROXY_CACHE_DIR": "/tmp/x",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := cfg.Server
+	if s.Listen != "0.0.0.0:8087" || s.Secret != "s3cret" || s.LogLevel != "debug" || !s.LogQueries {
+		t.Errorf("server = %+v", s)
+	}
+	if !reflect.DeepEqual(s.TrustedProxies, []string{"10.0.0.1", "192.168.0.0/16"}) {
+		t.Errorf("trusted_proxies = %q", s.TrustedProxies)
+	}
+	if cfg.Search.Timeout.Std() != 3*time.Second || cfg.Outbound.Client != "full" || cfg.Imgproxy.CacheDir != "/tmp/x" {
+		t.Errorf("search/outbound/imgproxy overrides not applied: %+v %+v %+v", cfg.Search, cfg.Outbound, cfg.Imgproxy)
+	}
+}
+
+func TestEnvOverrideErrors(t *testing.T) {
+	withDefaultPath(t, filepath.Join(t.TempDir(), "missing.toml"))
+	for k, v := range map[string]string{
+		"SEEKGO_LOG_QUERIES":    "maybe",
+		"SEEKGO_SEARCH_TIMEOUT": "soon",
+		"SEEKGO_LISTEN":         "nope",
+	} {
+		if _, _, err := Load("", envMap(map[string]string{k: v})); err == nil {
+			t.Errorf("%s=%s: no error", k, v)
+		}
+	}
+}
+
+func TestValidateReportsEveryProblem(t *testing.T) {
+	c := Defaults()
+	c.Server.Listen = "localhost"
+	c.Server.TrustedProxies = []string{"not-an-ip"}
+	c.Server.LogLevel = "loud"
+	c.Search.Timeout = 0
+	c.Search.Ranking = "random"
+	c.Search.Order = []string{"bing", "bing", "altavista"}
+	c.Outbound.Client = "curl"
+	c.Outbound.Rate = "fast"
+	c.Engines["bing"] = EngineConfig{Weight: -1, Client: "x"}
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, want := range []string{
+		"server.listen", "trusted_proxies", "log_level", "search.timeout", "search.ranking",
+		"listed twice", `unknown engine "altavista"`, "outbound.client", "outbound.rate",
+		"engines.bing.client", "engines.bing.weight",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not mention %q:\n%v", want, err)
+		}
+	}
+}
+
+func TestTrustedProxyPrefixes(t *testing.T) {
+	c := Defaults()
+	c.Server.TrustedProxies = []string{"10.1.2.3", "192.168.1.7/16", "::1", "::ffff:10.0.0.9"}
+	got, err := c.TrustedProxyPrefixes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"10.1.2.3/32", "192.168.0.0/16", "::1/128", "10.0.0.9/32"}
+	for i, p := range got {
+		if p.String() != want[i] {
+			t.Errorf("prefix %d = %s, want %s", i, p, want[i])
+		}
+	}
+}
+
+func TestParseRate(t *testing.T) {
+	n, per, err := ParseRate("20/m")
+	if err != nil || n != 20 || per != time.Minute {
+		t.Errorf("20/m = %d per %s, %v", n, per, err)
+	}
+	for _, bad := range []string{"", "0/m", "20", "20/d", "-1/s", "x/m"} {
+		if _, _, err := ParseRate(bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+}
+
+func TestEffectiveRoundTripsAndRedacts(t *testing.T) {
+	c := Defaults()
+	c.Server.Secret = "hunter2"
+	out, err := c.Effective()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "hunter2") {
+		t.Error("secret printed")
+	}
+	back, err := parse(out, Defaults())
+	if err != nil {
+		t.Fatalf("effective config does not parse back: %v\n%s", err, out)
+	}
+	back.Server.Secret = c.Server.Secret
+	if !reflect.DeepEqual(back, c) {
+		t.Errorf("round trip differs:\n%s", out)
+	}
+}

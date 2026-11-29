@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package server holds the HTTP server: routes, middleware, handlers and
+// templates.
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"time"
+
+	"github.com/gureetk/seekgo/internal/config"
+	"github.com/gureetk/seekgo/web"
+)
+
+// ShutdownTimeout bounds how long Serve waits for in-flight requests after
+// its context is cancelled.
+const ShutdownTimeout = 10 * time.Second
+
+// Server serves Seekgo's pages.
+type Server struct {
+	cfg     *config.Config
+	log     *slog.Logger
+	version string
+	tmpl    *template.Template
+	static  fs.FS
+	trusted []netip.Prefix
+	handler http.Handler
+}
+
+// New builds a server from a validated config.
+func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) {
+	trusted, err := cfg.TrustedProxyPrefixes()
+	if err != nil {
+		return nil, err
+	}
+	tmpl, err := template.ParseFS(web.FS, "templates/*.html")
+	if err != nil {
+		return nil, fmt.Errorf("server: templates: %w", err)
+	}
+	static, err := fs.Sub(web.FS, "static")
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{
+		cfg:     cfg,
+		log:     log,
+		version: version,
+		tmpl:    tmpl,
+		static:  static,
+		trusted: trusted,
+	}
+	s.handler = s.recoverPanics(s.securityHeaders(s.logRequests(s.routes())))
+	return s, nil
+}
+
+// Handler returns the server's full handler chain.
+func (s *Server) Handler() http.Handler { return s.handler }
+
+// Serve serves on ln until ctx is cancelled, then shuts down gracefully,
+// waiting up to ShutdownTimeout for in-flight requests.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	srv := &http.Server{
+		Handler:           s.handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	s.log.Info("shutting down", "timeout", ShutdownTimeout)
+	shCtx, cancel := context.WithTimeout(context.Background(), ShutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(shCtx); err != nil {
+		return fmt.Errorf("server: shutdown: %w", err)
+	}
+	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}

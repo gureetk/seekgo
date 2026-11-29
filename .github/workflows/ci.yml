@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  test:
+    name: vet, test, govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          check-latest: true
+      - run: go version
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then echo "Not gofmt-ed:"; echo "$out"; exit 1; fi
+      - name: SPDX headers
+        run: |
+          missing=$(grep -L '^// SPDX-License-Identifier: AGPL-3.0-or-later' $(git ls-files '*.go') || true)
+          if [ -n "$missing" ]; then echo "Missing SPDX header:"; echo "$missing"; exit 1; fi
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+  build:
+    name: build linux/${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          check-latest: true
+      - name: Refresh the embedded CA bundle from the runner
+        run: |
+          cp /etc/ssl/certs/ca-certificates.crt internal/cacerts/roots.pem
+          echo "CA certificates: $(grep -c 'BEGIN CERTIFICATE' internal/cacerts/roots.pem)"
+      - name: Build
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          name="seekgo-linux-${GOARCH}"
+          go build -trimpath -tags netgo,osusergo \
+            -ldflags "-s -w -X main.version=dev-${GITHUB_SHA::7}" \
+            -o "dist/${name}" ./cmd/seekgo
+          (cd dist && sha256sum "${name}" > "${name}.sha256")
+          file "dist/${name}" | tee /dev/stderr | grep -q 'statically linked'
+          size=$(stat -c %s "dist/${name}")
+          echo "${name}: ${size} bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: seekgo-linux-${{ matrix.goarch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7

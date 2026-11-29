@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package server
+
+import "net/http"
+
+// routes registers every route. Later milestones add their routes here,
+// one line each, and their handlers in their own files.
+func (s *Server) routes() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", s.handleHome)
+	mux.HandleFunc("GET /healthz", s.handleHealthz)
+	mux.HandleFunc("GET /opensearch.xml", s.handleOpenSearch)
+	mux.Handle("GET /static/", s.staticHandler())
+	return mux
+}

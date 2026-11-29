@@ -1,0 +1,473 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package config loads Seekgo's TOML config: lookup order, built-in
+// defaults, unknown-key errors, environment overrides and validation.
+//
+// Each section of the file has its own struct, so a later milestone adds a
+// section by adding a struct and a field to Config without touching the rest.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/netip"
+	"os"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/BurntSushi/toml"
+)
+
+// DefaultPath is the last place Load looks for a config file. It is a
+// variable so tests can point it elsewhere.
+var DefaultPath = "/etc/seekgo/config.toml"
+
+// EnvConfig names the environment variable that holds a config file path.
+const EnvConfig = "SEEKGO_CONFIG"
+
+// KnownEngines lists the engine names a config may refer to. Engine
+// milestones add theirs here.
+var KnownEngines = []string{"bing", "brave", "duckduckgo", "mojeek"}
+
+// Config is the effective configuration.
+type Config struct {
+	Server   ServerConfig            `toml:"server"`
+	Search   SearchConfig            `toml:"search"`
+	Outbound OutboundConfig          `toml:"outbound"`
+	Engines  map[string]EngineConfig `toml:"engines"`
+	Imgproxy ImgproxyConfig          `toml:"imgproxy"`
+}
+
+// ServerConfig is the [server] section.
+type ServerConfig struct {
+	Listen         string   `toml:"listen"`
+	TrustedProxies []string `toml:"trusted_proxies"`
+	Secret         string   `toml:"secret"`
+	LogLevel       string   `toml:"log_level"`
+	LogQueries     bool     `toml:"log_queries"`
+}
+
+// SearchConfig is the [search] section.
+type SearchConfig struct {
+	Timeout      Duration `toml:"timeout"`
+	Ranking      string   `toml:"ranking"`
+	Order        []string `toml:"order"`
+	CacheTTL     Duration `toml:"cache_ttl"`
+	CacheEntries int      `toml:"cache_entries"`
+}
+
+// OutboundConfig is the [outbound] section.
+type OutboundConfig struct {
+	Client string `toml:"client"`
+	Rate   string `toml:"rate"`
+}
+
+// EngineConfig is one [engines.<name>] section, with defaults applied.
+// An empty Client means the engine uses [outbound] client.
+type EngineConfig struct {
+	Enabled bool    `toml:"enabled"`
+	Weight  float64 `toml:"weight"`
+	Client  string  `toml:"client,omitempty"`
+	HTTP3   bool    `toml:"http3"`
+}
+
+// ImgproxyConfig is the [imgproxy] section.
+type ImgproxyConfig struct {
+	CacheDir string `toml:"cache_dir"`
+}
+
+// engineFile is an [engines.<name>] section as written in the file. Nil
+// fields were not set and keep the engine's default.
+type engineFile struct {
+	Enabled *bool    `toml:"enabled"`
+	Weight  *float64 `toml:"weight"`
+	Client  *string  `toml:"client"`
+	HTTP3   *bool    `toml:"http3"`
+}
+
+// fileConfig mirrors Config for decoding. Sections other than engines are
+// decoded over the defaults directly.
+type fileConfig struct {
+	Server   ServerConfig          `toml:"server"`
+	Search   SearchConfig          `toml:"search"`
+	Outbound OutboundConfig        `toml:"outbound"`
+	Engines  map[string]engineFile `toml:"engines"`
+	Imgproxy ImgproxyConfig        `toml:"imgproxy"`
+}
+
+// Defaults returns the built-in configuration, which matches the plan's
+// sample config.
+func Defaults() *Config {
+	return &Config{
+		Server: ServerConfig{
+			Listen:         "127.0.0.1:8087",
+			TrustedProxies: []string{},
+			LogLevel:       "info",
+		},
+		Search: SearchConfig{
+			Timeout:      Duration(4 * time.Second),
+			Ranking:      "score",
+			Order:        []string{"brave", "bing", "duckduckgo", "mojeek"},
+			CacheTTL:     Duration(10 * time.Minute),
+			CacheEntries: 500,
+		},
+		Outbound: OutboundConfig{
+			Client: "plain",
+			Rate:   "20/m",
+		},
+		Engines: map[string]EngineConfig{
+			"bing":       {Enabled: true, Weight: 1.0},
+			"brave":      {Enabled: true, Weight: 1.0, Client: "full", HTTP3: true},
+			"duckduckgo": {Enabled: true, Weight: 0.5},
+			"mojeek":     {Enabled: true, Weight: 1.0},
+		},
+		Imgproxy: ImgproxyConfig{
+			CacheDir: "/var/cache/seekgo",
+		},
+	}
+}
+
+// Load finds, reads and validates the config. The file is looked for in
+// this order: flagPath, then $SEEKGO_CONFIG, then DefaultPath. A path given
+// by the flag or the variable must exist; a missing DefaultPath means the
+// built-in defaults are used. Environment overrides are applied last.
+//
+// It returns the config and the path of the file used, or "" when no file
+// was read. getenv is os.Getenv outside tests.
+func Load(flagPath string, getenv func(string) string) (*Config, string, error) {
+	path, err := findFile(flagPath, getenv)
+	if err != nil {
+		return nil, "", err
+	}
+	cfg := Defaults()
+	if path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, "", fmt.Errorf("config: %w", err)
+		}
+		if cfg, err = parse(data, cfg); err != nil {
+			return nil, "", fmt.Errorf("config %s: %w", path, err)
+		}
+	}
+	if err := applyEnv(cfg, getenv); err != nil {
+		return nil, "", err
+	}
+	if err := cfg.Validate(); err != nil {
+		if path != "" {
+			return nil, "", fmt.Errorf("config %s: %w", path, err)
+		}
+		return nil, "", fmt.Errorf("config: %w", err)
+	}
+	return cfg, path, nil
+}
+
+func findFile(flagPath string, getenv func(string) string) (string, error) {
+	for _, c := range []struct{ path, from string }{
+		{flagPath, "-config"},
+		{getenv(EnvConfig), EnvConfig},
+	} {
+		if c.path == "" {
+			continue
+		}
+		if _, err := os.Stat(c.path); err != nil {
+			return "", fmt.Errorf("config file from %s: %w", c.from, err)
+		}
+		return c.path, nil
+	}
+	_, err := os.Stat(DefaultPath)
+	switch {
+	case err == nil:
+		return DefaultPath, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return "", nil
+	default:
+		return "", fmt.Errorf("config: %w", err)
+	}
+}
+
+// parse decodes a TOML document over base. Keys Seekgo does not know are
+// an error.
+func parse(data []byte, base *Config) (*Config, error) {
+	fc := fileConfig{
+		Server:   base.Server,
+		Search:   base.Search,
+		Outbound: base.Outbound,
+		Imgproxy: base.Imgproxy,
+	}
+	md, err := toml.Decode(string(data), &fc)
+	if err != nil {
+		return nil, err
+	}
+	if undec := md.Undecoded(); len(undec) > 0 {
+		keys := make([]string, len(undec))
+		for i, k := range undec {
+			keys[i] = k.String()
+		}
+		return nil, fmt.Errorf("unknown key(s): %s", strings.Join(keys, ", "))
+	}
+
+	cfg := &Config{
+		Server:   fc.Server,
+		Search:   fc.Search,
+		Outbound: fc.Outbound,
+		Imgproxy: fc.Imgproxy,
+		Engines:  make(map[string]EngineConfig, len(base.Engines)),
+	}
+	for name, e := range base.Engines {
+		cfg.Engines[name] = e
+	}
+	for name, f := range fc.Engines {
+		if !slices.Contains(KnownEngines, name) {
+			return nil, fmt.Errorf("unknown engine %q in [engines.%s] (known: %s)",
+				name, name, strings.Join(KnownEngines, ", "))
+		}
+		e := cfg.Engines[name]
+		if f.Enabled != nil {
+			e.Enabled = *f.Enabled
+		}
+		if f.Weight != nil {
+			e.Weight = *f.Weight
+		}
+		if f.Client != nil {
+			e.Client = *f.Client
+		}
+		if f.HTTP3 != nil {
+			e.HTTP3 = *f.HTTP3
+		}
+		cfg.Engines[name] = e
+	}
+	return cfg, nil
+}
+
+// EnvOverride is one environment variable that overrides a config key.
+type EnvOverride struct {
+	Name  string // e.g. SEEKGO_LISTEN
+	Key   string // e.g. server.listen
+	apply func(*Config, string) error
+}
+
+// EnvOverrides lists every supported environment override, in the order
+// they are applied.
+var EnvOverrides = []EnvOverride{
+	{"SEEKGO_LISTEN", "server.listen", func(c *Config, v string) error {
+		c.Server.Listen = v
+		return nil
+	}},
+	{"SEEKGO_TRUSTED_PROXIES", "server.trusted_proxies (comma-separated)", func(c *Config, v string) error {
+		c.Server.TrustedProxies = splitList(v)
+		return nil
+	}},
+	{"SEEKGO_SECRET", "server.secret", func(c *Config, v string) error {
+		c.Server.Secret = v
+		return nil
+	}},
+	{"SEEKGO_LOG_LEVEL", "server.log_level", func(c *Config, v string) error {
+		c.Server.LogLevel = v
+		return nil
+	}},
+	{"SEEKGO_LOG_QUERIES", "server.log_queries", func(c *Config, v string) error {
+		b, err := strconv.ParseBool(v)
+		c.Server.LogQueries = b
+		return err
+	}},
+	{"SEEKGO_SEARCH_TIMEOUT", "search.timeout", func(c *Config, v string) error {
+		return c.Search.Timeout.UnmarshalText([]byte(v))
+	}},
+	{"SEEKGO_OUTBOUND_CLIENT", "outbound.client", func(c *Config, v string) error {
+		c.Outbound.Client = v
+		return nil
+	}},
+	{"SEEKGO_IMGPROXY_CACHE_DIR", "imgproxy.cache_dir", func(c *Config, v string) error {
+		c.Imgproxy.CacheDir = v
+		return nil
+	}},
+}
+
+func applyEnv(cfg *Config, getenv func(string) string) error {
+	for _, o := range EnvOverrides {
+		v, ok := lookup(getenv, o.Name)
+		if !ok {
+			continue
+		}
+		if err := o.apply(cfg, v); err != nil {
+			return fmt.Errorf("config: %s=%q: %w", o.Name, v, err)
+		}
+	}
+	return nil
+}
+
+// lookup treats an empty value as unset, so `SEEKGO_LISTEN=` in a compose
+// file does not blank the listen address.
+func lookup(getenv func(string) string, name string) (string, bool) {
+	v := getenv(name)
+	return v, v != ""
+}
+
+func splitList(v string) []string {
+	out := []string{}
+	for _, s := range strings.Split(v, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Validate checks every value and returns all problems at once.
+func (c *Config) Validate() error {
+	var errs []error
+	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+
+	if err := checkListen(c.Server.Listen); err != nil {
+		add("server.listen %q: %v", c.Server.Listen, err)
+	}
+	if _, err := c.TrustedProxyPrefixes(); err != nil {
+		add("server.trusted_proxies: %v", err)
+	}
+	if !slices.Contains([]string{"debug", "info", "warn", "error"}, c.Server.LogLevel) {
+		add("server.log_level %q: want debug, info, warn or error", c.Server.LogLevel)
+	}
+
+	if t := c.Search.Timeout.Std(); t <= 0 || t > time.Minute {
+		add("search.timeout %s: want more than 0 and at most 1m", t)
+	}
+	if !slices.Contains([]string{"score", "interleave", "sequential"}, c.Search.Ranking) {
+		add("search.ranking %q: want score, interleave or sequential", c.Search.Ranking)
+	}
+	seen := map[string]bool{}
+	for _, name := range c.Search.Order {
+		if !slices.Contains(KnownEngines, name) {
+			add("search.order: unknown engine %q", name)
+		} else if seen[name] {
+			add("search.order: %q is listed twice", name)
+		}
+		seen[name] = true
+	}
+	if c.Search.CacheTTL < 0 {
+		add("search.cache_ttl %s: must not be negative", c.Search.CacheTTL)
+	}
+	if c.Search.CacheEntries < 0 {
+		add("search.cache_entries %d: must not be negative", c.Search.CacheEntries)
+	}
+
+	if !validClient(c.Outbound.Client) {
+		add("outbound.client %q: want plain or full", c.Outbound.Client)
+	}
+	if _, _, err := ParseRate(c.Outbound.Rate); err != nil {
+		add("outbound.rate %q: %v", c.Outbound.Rate, err)
+	}
+
+	names := make([]string, 0, len(c.Engines))
+	for name := range c.Engines {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		e := c.Engines[name]
+		if !slices.Contains(KnownEngines, name) {
+			add("engines.%s: unknown engine", name)
+		}
+		if e.Client != "" && !validClient(e.Client) {
+			add("engines.%s.client %q: want plain or full", name, e.Client)
+		}
+		if e.Weight < 0 {
+			add("engines.%s.weight %v: must not be negative", name, e.Weight)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func validClient(s string) bool { return s == "plain" || s == "full" }
+
+func checkListen(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 0 || n > 65535 {
+		return fmt.Errorf("bad port %q", port)
+	}
+	if strings.ContainsAny(host, " /") {
+		return fmt.Errorf("bad host %q", host)
+	}
+	return nil
+}
+
+// TrustedProxyPrefixes parses server.trusted_proxies. Each entry is an IP
+// address or a CIDR prefix.
+func (c *Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
+	out := make([]netip.Prefix, 0, len(c.Server.TrustedProxies))
+	for _, s := range c.Server.TrustedProxies {
+		if p, err := netip.ParsePrefix(s); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(s)
+		if err != nil {
+			return nil, fmt.Errorf("%q is not an IP address or CIDR prefix", s)
+		}
+		a = a.Unmap()
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
+}
+
+var rateRE = regexp.MustCompile(`^([0-9]+)/(s|m|h)$`)
+
+// ParseRate parses a rate such as "20/m" into a count and its period.
+func ParseRate(s string) (int, time.Duration, error) {
+	m := rateRE.FindStringSubmatch(s)
+	if m == nil {
+		return 0, 0, errors.New(`want a count per s, m or h, such as "20/m"`)
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil || n <= 0 {
+		return 0, 0, errors.New("count must be at least 1")
+	}
+	per := map[string]time.Duration{"s": time.Second, "m": time.Minute, "h": time.Hour}[m[2]]
+	return n, per, nil
+}
+
+// Effective renders the config as TOML for -check-config, with the secret
+// redacted.
+func (c *Config) Effective() ([]byte, error) {
+	cp := *c
+	if cp.Server.Secret != "" {
+		cp.Server.Secret = "<redacted>"
+	}
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(cp); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// Duration is a time.Duration written in TOML as a string such as "4s".
+type Duration time.Duration
+
+// Std returns d as a time.Duration.
+func (d Duration) Std() time.Duration { return time.Duration(d) }
+
+func (d Duration) String() string { return time.Duration(d).String() }
+
+// UnmarshalText parses a Go duration string.
+func (d *Duration) UnmarshalText(b []byte) error {
+	v, err := time.ParseDuration(string(b))
+	if err != nil {
+		return err
+	}
+	*d = Duration(v)
+	return nil
+}
+
+// MarshalText writes d as a Go duration string.
+func (d Duration) MarshalText() ([]byte, error) {
+	return []byte(time.Duration(d).String()), nil
+}
