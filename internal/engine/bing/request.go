@@ -65,13 +65,15 @@ func BuildRequest(q engine.Query) (*netx.Request, error) {
 func imagesRequest(q engine.Query) *netx.Request {
 	first := (q.PageNumber()-1)*ImagesPerPage + 1
 	// Omnisearch used async=content instead of mmasync=1: the fixture
-	// shows which one returns results.
+	// shows which one returns results. adlt takes the web search's values;
+	// SearXNG sends none here, so the images milestone tests its effect.
 	return &netx.Request{
 		URL: imagesURL + "?" + browser.Query(
 			"q", q.Text,
 			"mmasync", "1",
 			"first", strconv.Itoa(first),
-			"count", strconv.Itoa(ImagesPerPage)),
+			"count", strconv.Itoa(ImagesPerPage),
+			"adlt", safe(q.SafeSearch)),
 		Header: browser.FirefoxNavigation(browser.AcceptLanguage(q.Language, q.Region)),
 	}
 }

@@ -65,17 +65,21 @@ func TestWebPageOneOnly(t *testing.T) {
 }
 
 func TestImagesRequest(t *testing.T) {
-	for page, want := range map[int]string{
-		0: "https://www.bing.com/images/async?q=red+fox&mmasync=1&first=1&count=35",
-		1: "https://www.bing.com/images/async?q=red+fox&mmasync=1&first=1&count=35",
-		3: "https://www.bing.com/images/async?q=red+fox&mmasync=1&first=71&count=35",
+	for _, tc := range []struct {
+		page, safe int
+		want       string
+	}{
+		{0, engine.SafeOff, "https://www.bing.com/images/async?q=red+fox&mmasync=1&first=1&count=35&adlt=off"},
+		{1, engine.SafeModerate, "https://www.bing.com/images/async?q=red+fox&mmasync=1&first=1&count=35&adlt=moderate"},
+		{3, engine.SafeStrict, "https://www.bing.com/images/async?q=red+fox&mmasync=1&first=71&count=35&adlt=strict"},
+		{1, 7, "https://www.bing.com/images/async?q=red+fox&mmasync=1&first=1&count=35&adlt=moderate"},
 	} {
-		r, err := BuildRequest(engine.Query{Text: "red fox", Category: engine.Images, Page: page})
+		r, err := BuildRequest(engine.Query{Text: "red fox", Category: engine.Images, Page: tc.page, SafeSearch: tc.safe})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.URL != want {
-			t.Errorf("page %d:\n got %s\nwant %s", page, r.URL, want)
+		if r.URL != tc.want {
+			t.Errorf("page %d, safe %d:\n got %s\nwant %s", tc.page, tc.safe, r.URL, tc.want)
 		}
 	}
 }

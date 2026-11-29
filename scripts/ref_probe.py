@@ -51,7 +51,7 @@ def targets(q):
         ),
         "bing-images": dict(
             url="https://www.bing.com/images/async?"
-            + urlencode({"q": q, "mmasync": "1", "first": "1", "count": "35"}),
+            + urlencode({"q": q, "mmasync": "1", "first": "1", "count": "35", "adlt": "moderate"}),
             headers=FIREFOX_NAV,
             results=['class="iusc"'],
             block=["captcha"],
