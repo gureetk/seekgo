@@ -3,7 +3,7 @@
 // Package scrub removes what identifies the capturing host from fixture
 // bodies: IP addresses, cookie values, session tokens and places. It
 // follows the scrub rules of the M3 brief (the director's capture tool,
-// version 0.4).
+// version 0.4) and the additions of the M4 brief (version 0.6).
 //
 // Use it in two passes over all the pages of one run: Learn every page
 // (and AddCookieValues for every Set-Cookie value seen), then Scrub each.
@@ -12,7 +12,13 @@
 //
 // A replacement keeps the length and the character classes of what it
 // replaces (see Mask), so parsers see the same shape. IP addresses are the
-// exception: they become 203.0.113.1 and 2001:db8::1.
+// exception: they become 203.0.113.1 and 2001:db8::1. So are the place
+// rules that write fixed values: Anytown, US, a country code of US and a
+// market of en-US.
+//
+// A value that equals its own mask, such as an all-zero id or a value
+// from a page that was scrubbed before, is not a secret: Learn and Check
+// skip it, so scrubbing a scrubbed page is allowed and changes nothing.
 package scrub
 
 import (
@@ -108,6 +114,10 @@ func Mask(s string) string {
 	return b.String()
 }
 
+// isSecret reports whether v can be a secret. A value that equals its own
+// mask cannot.
+func isSecret(v string) bool { return v != "" && Mask(v) != v }
+
 // AddCookieValues records values that servers set in Set-Cookie headers
 // during the run. Each is replaced in every body: the whole value when it
 // has minCookieWhole or more characters, and each part with minCookiePart
@@ -119,11 +129,11 @@ func (s *Scrubber) AddCookieValues(values ...string) {
 			forms = append(forms, d)
 		}
 		for _, f := range forms {
-			if utf8.RuneCountInString(f) >= minCookieWhole {
+			if utf8.RuneCountInString(f) >= minCookieWhole && isSecret(f) {
 				s.cookies[f] = true
 			}
 			for _, p := range cookieParts.Split(f, -1) {
-				if utf8.RuneCountInString(p) >= minCookiePart {
+				if utf8.RuneCountInString(p) >= minCookiePart && isSecret(p) {
 					s.cookies[p] = true
 				}
 			}
@@ -137,18 +147,24 @@ var cookieParts = regexp.MustCompile(`[&=|:;,.\s]+`)
 func (s *Scrubber) Learn(p Page) {
 	body := string(p.Body)
 	if !p.Exempt {
-		eachField(body, isTokenName, func(_ string, v span) {
-			if utf8.RuneCountInString(v.text(body)) >= minTokenGlobal {
-				s.tokens[v.text(body)] = true
+		addToken := func(v string, minLen int) {
+			if utf8.RuneCountInString(v) >= minLen && isSecret(v) {
+				s.tokens[v] = true
 			}
+		}
+		eachField(body, isTokenName, func(_ string, v span) {
+			addToken(v.text(body), minTokenGlobal)
 		})
 		eachURLParam(body, func(name string, v span) {
-			if isTokenName(name) && utf8.RuneCountInString(v.text(body)) >= minTokenGlobal {
-				s.tokens[v.text(body)] = true
+			if isTokenName(name) {
+				addToken(v.text(body), minTokenGlobal)
 			}
 		})
 		eachInputValue(body, func(v span) {
-			s.tokens[v.text(body)] = true
+			addToken(v.text(body), 1)
+		})
+		eachChallengeValue(body, func(v span) {
+			addToken(v.text(body), minTokenGlobal)
 		})
 	}
 	eachField(body, isPlaceField, func(name string, v span) {
@@ -156,7 +172,7 @@ func (s *Scrubber) Learn(p Page) {
 		switch name {
 		case "header_country", "Region", "RevIpCC":
 			if len(val) == 2 {
-				s.countries[strings.ToUpper(val)] = true
+				s.addCountry(val)
 			}
 		default:
 			s.addPlace(val)
@@ -167,6 +183,7 @@ func (s *Scrubber) Learn(p Page) {
 			s.addPlace(v.text(body))
 		}
 	})
+	s.learnLocale(body)
 }
 
 // addPlace records a place name and each comma-separated part of it.
@@ -198,18 +215,15 @@ func (s *Scrubber) Scrub(p Page) ([]byte, error) {
 				}
 			})
 			eachInputValue(body, fn)
+			eachChallengeValue(body, fn)
 		})
 	}
 	body = maskSpans(body, func(fn func(span)) {
 		eachField(body, isPlaceField, func(_ string, v span) { fn(v) })
 		eachEfLocAttr(body, func(_ string, v span) { fn(v) })
-		eachURLParam(body, func(name string, v span) {
-			if name == "mkt" || name == "cc" {
-				fn(v)
-			}
-		})
 		eachLatLong(body, fn)
 	})
+	body = rewriteLocale(body)
 
 	// Values found anywhere, in every page.
 	var exact []string
@@ -229,6 +243,7 @@ func (s *Scrubber) Scrub(p Page) ([]byte, error) {
 	words = append(words, s.opts.Hide...)
 	body = blankWords(body, words)
 	body = rewriteMarketTags(body, s.countries)
+	body = rewriteCC(body, s.countries)
 
 	// Addresses last, so nothing above can bring one back.
 	body = s.replaceHostForms(body)
@@ -252,13 +267,13 @@ func (s *Scrubber) Check(p Page, body []byte) error {
 		found = append(found, "host address form "+spans[0].text(b))
 	}
 	for v := range s.cookies {
-		if strings.Contains(b, v) {
+		if isSecret(v) && strings.Contains(b, v) {
 			found = append(found, fmt.Sprintf("cookie value (%d chars)", len(v)))
 		}
 	}
 	if !p.Exempt {
 		for v := range s.tokens {
-			if strings.Contains(b, v) {
+			if isSecret(v) && strings.Contains(b, v) {
 				found = append(found, fmt.Sprintf("token value (%d chars)", len(v)))
 			}
 		}

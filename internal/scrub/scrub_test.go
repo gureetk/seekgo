@@ -139,9 +139,9 @@ func TestPlaces(t *testing.T) {
 	out := run(t, Options{}, nil, Page{Name: "brave", Body: []byte(brave)}, Page{Name: "bing", Body: []byte(bing)})
 	mustNotContain(t, out[0], "SW1A", "Westminster", "England", `"GB"`)
 	mustContain(t, out[0], `postal_code:"XX0A 0AA"`, `header_country:"XA"`)
-	mustNotContain(t, strings.ToLower(out[1]), "51.4995", "0.1248", "münchen", "munchen", "bayern", "westminster", "en-gb", "51.5", "mkt=en-us")
+	mustNotContain(t, strings.ToLower(out[1]), "51.4995", "0.1248", "münchen", "munchen", "bayern", "westminster", "en-gb", "51.5")
 	mustContain(t, out[1], `data-lat="00.0000"`, `data-lon="-0.0000"`, `"lat":00.0,"long":-0.00`, `Region:"XA"`, `RevIpCC:"xa"`,
-		"mkt=ax-XA&cc=XA&setlang=en", `lang="en-US"`, `lang="de-GB"`, "Weather in")
+		"mkt=en-US&cc=US&setlang=en", `lang="en-US"`, `lang="de-GB"`, "Weather in")
 }
 
 func TestHide(t *testing.T) {
