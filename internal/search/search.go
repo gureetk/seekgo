@@ -34,6 +34,10 @@ type Searcher struct {
 	// fan-out: never for an answer from the cache or from a shared run,
 	// nor for a skipped engine or a search that the caller cancelled.
 	Health *health.Tracker
+	// SavePage, when set, gets the page of each ParseError from a real
+	// fan-out (search.save_failed_pages) and returns the saved file's
+	// name, or "" when it saved none.
+	SavePage func(engineID string, page []byte) string
 }
 
 // Results is a finished search. Callers may share one Results through the
@@ -127,18 +131,21 @@ func failed(q engine.Query, ids []string, err error) *Results {
 	return r
 }
 
-// report gives Health each engine's outcome of one real fan-out. A search
-// that the caller cancelled counts neither way. Under the cache the
-// fan-out's context is never cancelled, so this holds only without one.
+// report gives Health each engine's outcome of one real fan-out, and
+// SavePage the page of each ParseError. A search that the caller
+// cancelled counts neither way. Under the cache the fan-out's context is
+// never cancelled, so this holds only without one.
 func (s *Searcher) report(ctx context.Context, q engine.Query, r *Results) {
-	if s.Health == nil || errors.Is(ctx.Err(), context.Canceled) {
+	if (s.Health == nil && s.SavePage == nil) || errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
-	reports := make([]health.Report, 0, len(r.Engines))
 	for _, run := range r.Engines {
 		if errors.Is(run.Err, context.Canceled) {
 			return
 		}
+	}
+	reports := make([]health.Report, 0, len(r.Engines))
+	for _, run := range r.Engines {
 		if run.Outcome == engine.Skipped {
 			continue
 		}
@@ -146,9 +153,15 @@ func (s *Searcher) report(ctx context.Context, q engine.Query, r *Results) {
 		if run.Err != nil {
 			rep.Error = RedactError(run.Err, q.Text)
 		}
+		var pe *engine.ParseError
+		if s.SavePage != nil && errors.As(run.Err, &pe) {
+			rep.SavedPage = s.SavePage(run.Engine, pe.Body)
+		}
 		reports = append(reports, rep)
 	}
-	s.Health.Record(q.PageNumber(), reports)
+	if s.Health != nil {
+		s.Health.Record(q.PageNumber(), reports)
+	}
 }
 
 // RedactError returns err's message without the search text. A

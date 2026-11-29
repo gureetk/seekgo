@@ -27,8 +27,10 @@ type engineRow struct {
 	State     health.State
 	StateText string
 	// Until is the suspension's end, or empty when not suspended.
-	Until       string
-	LastError   string
+	Until     string
+	LastError string
+	// SavedPage names the page saved with the last error, or is empty.
+	SavedPage   string
 	SuccessRate string
 	Latency     string
 	// SoftBlock is the warning, or empty.
@@ -64,6 +66,9 @@ func (s *Server) engineRow(id string, st health.Status, now time.Time) engineRow
 	if st.LastError != "" {
 		row.LastError = s.msg("engines.error_at", st.LastError, clockTime(st.LastErrorAt))
 	}
+	if st.SavedPage != "" {
+		row.SavedPage = s.msg("engines.saved_as", st.SavedPage)
+	}
 	row.SuccessRate, row.Latency = s.msg("engines.no_searches"), s.msg("engines.no_searches")
 	if st.Searches > 0 {
 		row.SuccessRate = s.msg("engines.success_rate_of", fmt.Sprintf("%.0f%%", st.SuccessRate*100), st.Searches)
@@ -96,6 +101,23 @@ func latency(d time.Duration) string {
 		return fmt.Sprintf("%d ms", d.Milliseconds())
 	}
 	return fmt.Sprintf("%.2f s", d.Seconds())
+}
+
+// savePage is the search core's SavePage: it saves a page not
+// understood when search.save_failed_pages is on, and returns the file's
+// name or "".
+func (s *Server) savePage(engineID string, page []byte) string {
+	if s.failedPages == nil {
+		return ""
+	}
+	name, err := s.failedPages.Save(engineID, page)
+	if err != nil {
+		s.log.Warn("failed page", "engine", engineID, "err", err)
+	}
+	if name != "" {
+		s.log.Info("failed page saved", "engine", engineID, "file", name)
+	}
+	return name
 }
 
 // handleEngineRetry is the Retry now button: it clears one engine's

@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"time"
 
 	"github.com/gureetk/seekgo/internal/config"
@@ -49,6 +50,9 @@ type Server struct {
 	// health keeps each engine's health, for the search core and
 	// /engines.
 	health *health.Tracker
+	// failedPages saves pages not understood (search.save_failed_pages),
+	// or is nil.
+	failedPages *search.FailedPages
 	// webSearch serves /search: liveSearch, or a stub in tests.
 	webSearch webSearchFunc
 }
@@ -95,6 +99,14 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 		img:     img,
 		engines: engines,
 		health:  health.New(healthRules(cfg.Health), nil),
+	}
+	if cfg.Search.SaveFailedPages {
+		if cfg.Imgproxy.CacheDir == "" {
+			log.Warn("search.save_failed_pages is on but imgproxy.cache_dir is empty: no page is saved")
+		} else {
+			s.failedPages = &search.FailedPages{Dir: filepath.Join(cfg.Imgproxy.CacheDir, "debug")}
+			log.Info("saving pages that engines' parsers do not understand", "dir", s.failedPages.Dir)
+		}
 	}
 	s.searcher = newSearcher(cfg, func() *engineSet { return s.engines }, s)
 	s.webSearch = s.liveSearch

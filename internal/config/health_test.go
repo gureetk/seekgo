@@ -52,3 +52,13 @@ func TestHealthValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveFailedPagesKey(t *testing.T) {
+	if Defaults().Search.SaveFailedPages {
+		t.Error("save_failed_pages is on by default")
+	}
+	cfg, err := parse([]byte("[search]\nsave_failed_pages = true\n"), Defaults())
+	if err != nil || !cfg.Search.SaveFailedPages {
+		t.Errorf("%v %+v", err, cfg.Search)
+	}
+}

@@ -132,6 +132,7 @@ func newSearcher(cfg *config.Config, es func() *engineSet, s *Server) *search.Se
 		Log:        s.log,
 		LogQueries: cfg.Server.LogQueries,
 		Health:     s.health,
+		SavePage:   s.savePage,
 	}
 }
 

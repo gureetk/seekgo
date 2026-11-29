@@ -130,6 +130,9 @@ type Report struct {
 	// Error is the error's text, without the search text. Empty for a
 	// success.
 	Error string
+	// SavedPage is the file name of the saved copy of a page not
+	// understood, or empty.
+	SavedPage string
 }
 
 // Tracker keeps every engine's health. It is safe for concurrent use.
@@ -152,6 +155,7 @@ type record struct {
 
 	lastErr   string
 	lastErrAt time.Time
+	lastSaved string
 
 	recent [Window]sample
 	n      int // samples in recent, up to Window
@@ -222,7 +226,7 @@ func (t *Tracker) Record(page int, reports []Report) {
 			r.streak, r.level = [numKinds]int{}, [numKinds]int{}
 			continue
 		}
-		r.lastErr, r.lastErrAt = rep.Error, now
+		r.lastErr, r.lastErrAt, r.lastSaved = rep.Error, now, rep.SavedPage
 		if r.lastErr == "" {
 			r.lastErr = string(rep.Outcome)
 		}
@@ -276,6 +280,9 @@ type Status struct {
 	// LastErrorAt its time. Empty if the engine has not failed.
 	LastError   string
 	LastErrorAt time.Time
+	// SavedPage is the file name of the page saved with the last error,
+	// or empty.
+	SavedPage string
 	// Searches is how many of the latest searches SuccessRate and
 	// MedianLatency cover, up to Window. Both are 0 when it is 0.
 	Searches      int
@@ -305,7 +312,7 @@ func (t *Tracker) Status(id string) Status {
 	case r.streak != [numKinds]int{}:
 		st.State = Degraded
 	}
-	st.LastError, st.LastErrorAt = r.lastErr, r.lastErrAt
+	st.LastError, st.LastErrorAt, st.SavedPage = r.lastErr, r.lastErrAt, r.lastSaved
 	st.EmptyInARow = r.empty
 	st.SoftBlock = r.empty >= SoftBlockAfter
 	st.Searches = r.n

@@ -346,6 +346,7 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
 }
 .engine dt { color: var(--muted); }
 .engine dd { margin: 0; overflow-wrap: anywhere; }
+.engine .saved { color: var(--muted); }
 .engine .warn { margin: 14px 0 0; }
 .engine form { margin: 16px 0 0; }
 .engine button {

@@ -183,6 +183,16 @@ works only from Seekgo's own pages: behind a reverse proxy, pass the
 original `Host` header on, or list the proxy in `trusted_proxies` and
 send `X-Forwarded-Host`.
 
+To debug a parser, set `search.save_failed_pages = true` (default
+`false`). Each page an engine's parser does not understand is then saved
+as `<imgproxy.cache_dir>/debug/<engine>-<UTC time>.html`, readable by the
+service user only (mode 0600), and the newest 5 are kept for each engine.
+`/engines` shows the file name beside the last error. **A saved page
+holds the search text, and can hold this server's IP address and the
+place an engine thinks it is in**, so treat these files as private and
+scrub them before you share one. With an empty `cache_dir`, no page is
+saved.
+
 Search text is not logged unless `server.log_queries = true`; engine
 errors are logged with it cut out. Note that a reverse proxy in front of Seekgo
 logs GET query strings by default.

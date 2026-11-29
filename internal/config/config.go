@@ -66,6 +66,10 @@ type SearchConfig struct {
 	Order        []string `toml:"order"`
 	CacheTTL     Duration `toml:"cache_ttl"`
 	CacheEntries int      `toml:"cache_entries"`
+	// SaveFailedPages keeps a copy of each page an engine's parser did
+	// not understand in <imgproxy.cache_dir>/debug, newest 5 for each
+	// engine. The pages hold search text.
+	SaveFailedPages bool `toml:"save_failed_pages"`
 }
 
 // OutboundConfig is the [outbound] section: how Seekgo reaches the

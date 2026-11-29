@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -306,5 +308,41 @@ func TestHostKey(t *testing.T) {
 	}
 	if hostKey("example.com:8087") == hostKey("example.com") {
 		t.Error("a port other than the default was dropped")
+	}
+}
+
+func TestFailedPagesOnEnginesPage(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		var dir string
+		s := newTestServer(t, func(c *config.Config) {
+			c.Search.SaveFailedPages = on
+			dir = c.Imgproxy.CacheDir
+		})
+		useHealth(s, &testClock{t: time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)})
+		pe := engine.NewParseError("bing", "no results list", []byte("<html>the page for secret words</html>"))
+		useEngines(t, s, &staticEngine{id: "bing", name: "Bing", err: pe}, &staticEngine{id: "other", name: "Other", results: results("https://a.example/")})
+		get(t, s.Handler(), "/search?q=secret+words", nil)
+
+		entries, _ := os.ReadDir(filepath.Join(dir, "debug"))
+		sec := engineSection(t, get(t, s.Handler(), "/engines", nil).Body.String(), "bing")
+		if !on {
+			if len(entries) != 0 || strings.Contains(sec, "saved") {
+				t.Errorf("off: %d files saved, section:\n%s", len(entries), sec)
+			}
+			continue
+		}
+		if len(entries) != 1 {
+			t.Fatalf("on: %d files saved", len(entries))
+		}
+		name := entries[0].Name()
+		if !regexp.MustCompile(`^bing-\d{8}T\d{6}\.\d{3}Z\.html$`).MatchString(name) {
+			t.Errorf("file name %q", name)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, "debug", name)); string(b) != "<html>the page for secret words</html>" {
+			t.Errorf("saved %q", b)
+		}
+		if !strings.Contains(sec, `page not understood: no results list`) || !strings.Contains(sec, `<span class="saved">page saved as `+name+`</span>`) {
+			t.Errorf("section:\n%s", sec)
+		}
 	}
 }

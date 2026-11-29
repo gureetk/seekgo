@@ -17,7 +17,7 @@
 {{- with .Until}}
 <dt>{{t "engines.until_label"}}</dt><dd>{{.}}</dd>
 {{- end}}
-<dt>{{t "engines.last_error"}}</dt><dd>{{.LastError}}</dd>
+<dt>{{t "engines.last_error"}}</dt><dd>{{.LastError}}{{with .SavedPage}}<br><span class="saved">{{.}}</span>{{end}}</dd>
 <dt>{{t "engines.success_rate"}}</dt><dd>{{.SuccessRate}}</dd>
 <dt>{{t "engines.latency"}}</dt><dd>{{.Latency}}</dd>
 </dl>
