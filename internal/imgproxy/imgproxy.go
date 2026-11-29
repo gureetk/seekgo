@@ -12,10 +12,19 @@ package imgproxy
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strconv"
+
+	"github.com/gureetk/seekgo/internal/cacerts"
 )
+
+// CacheControl is sent with every image. A signed URL always names the
+// same image, so browsers may keep it for a day.
+const CacheControl = "public, max-age=86400"
 
 // Options configures a Proxy.
 type Options struct {
@@ -28,11 +37,20 @@ type Options struct {
 // Proxy serves /img.
 type Proxy struct {
 	signer *Signer
+	fetch  *fetcher
 	log    *slog.Logger
 }
 
-// New builds a proxy.
+// New builds a proxy. Its fetch takes CA roots from the host, or from the
+// bundle embedded in internal/cacerts when the host has none.
 func New(opts Options) (*Proxy, error) {
+	if _, err := cacerts.Install(); err != nil {
+		return nil, fmt.Errorf("imgproxy: %w", err)
+	}
+	return newProxy(opts, fetcherOptions{})
+}
+
+func newProxy(opts Options, fo fetcherOptions) (*Proxy, error) {
 	signer, err := NewSigner(opts.Secret)
 	if err != nil {
 		return nil, err
@@ -41,7 +59,7 @@ func New(opts Options) (*Proxy, error) {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &Proxy{signer: signer, log: log}, nil
+	return &Proxy{signer: signer, fetch: newFetcher(fo), log: log}, nil
 }
 
 // Sign returns the proxied URL for an image URL that the server produced,
@@ -51,7 +69,7 @@ func (p *Proxy) Sign(target string) (string, error) { return p.signer.Sign(targe
 // ServeHTTP serves GET /img. It refuses a missing or bad signature before
 // doing anything else.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	_, err := p.signer.Verify(r.URL.Query())
+	target, err := p.signer.Verify(r.URL.Query())
 	if err != nil {
 		code := http.StatusForbidden
 		if errors.Is(err, ErrNoSignature) {
@@ -60,8 +78,32 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, code)
 		return
 	}
-	// The fetch arrives in the next step of M9.
-	fail(w, http.StatusNotImplemented)
+	img, err := p.fetch.Fetch(r.Context(), target)
+	if err != nil {
+		p.log.Debug("image fetch failed", "host", hostOf(target), "reason", reason(err))
+		fail(w, status(err))
+		return
+	}
+	serveImage(w, img)
+}
+
+func serveImage(w http.ResponseWriter, img *Image) {
+	h := w.Header()
+	h.Set("Content-Type", img.ContentType)
+	h.Set("Content-Length", strconv.Itoa(len(img.Body)))
+	h.Set("Cache-Control", CacheControl)
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	w.Write(img.Body)
+}
+
+// hostOf gives the host for the log. The rest of the URL stays out: an
+// engine's thumbnail URL can carry the original image's address.
+func hostOf(target string) string {
+	if u, err := url.Parse(target); err == nil {
+		return u.Hostname()
+	}
+	return ""
 }
 
 // fail writes a short plain-text error. It names the status only: the

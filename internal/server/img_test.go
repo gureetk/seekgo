@@ -3,6 +3,8 @@
 package server
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -25,6 +27,9 @@ func TestImgRefusesBadOrMissingSignature(t *testing.T) {
 	}
 	u := q.Get("u")
 	forged, _ := newTestServer(t, func(c *config.Config) { c.Server.Secret = "some other secret" }).img.Sign("https://example.com/cat.jpg")
+	// A good signature must not reach the network from a test: sign a
+	// target the guard refuses, and expect anything but 400.
+	signed, _ = s.img.Sign("http://127.0.0.1/cat.jpg")
 	forgedSig, _ := url.ParseQuery(strings.SplitN(forged, "?", 2)[1])
 
 	for _, c := range []struct {
@@ -52,9 +57,36 @@ func TestImgRefusesBadOrMissingSignature(t *testing.T) {
 		})
 	}
 
-	w := get(t, h, signed, nil)
-	if w.Code == http.StatusBadRequest || w.Code == http.StatusForbidden {
+	if w := get(t, h, signed, nil); w.Code == http.StatusBadRequest {
 		t.Errorf("a good signature was refused: %d", w.Code)
+	}
+}
+
+// TestImgFetchesThroughTheGuard checks the wiring: a well-signed URL
+// reaches the fetch, whose SSRF guard refuses a loopback target. Tests
+// never touch the network, so the target is one the guard blocks.
+func TestImgFetchesThroughTheGuard(t *testing.T) {
+	var logs bytes.Buffer
+	cfg := config.Defaults()
+	cfg.Server.Secret = "server secret for the img test"
+	s, err := New(cfg, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := s.img.Sign("http://127.0.0.1/cat.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := get(t, s.Handler(), signed, nil)
+	if w.Code != http.StatusForbidden {
+		t.Errorf("status %d, want 403", w.Code)
+	}
+	checkSecurityHeaders(t, w)
+	if !strings.Contains(logs.String(), "image fetch failed") || !strings.Contains(logs.String(), "reason=blocked") {
+		t.Errorf("the fetch did not run or was not refused by the guard:\n%s", logs.String())
+	}
+	if strings.Contains(logs.String(), "cat.jpg") {
+		t.Errorf("the log holds the image path:\n%s", logs.String())
 	}
 }
 

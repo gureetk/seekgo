@@ -102,7 +102,9 @@ seekgo -version
 ```
 
 Pages: `/` (home), `/healthz` (returns `ok`), `/opensearch.xml` (lets a
-browser add Seekgo as a search engine).
+browser add Seekgo as a search engine), `/img` (the image proxy: it serves
+only thumbnail URLs that Seekgo signed with `server.secret`, and refuses
+private, loopback and link-local addresses and ports other than 80 and 443).
 
 ## Config
 
