@@ -16,6 +16,11 @@ linux/arm64, with SHA-256 files, to the rolling
 [`dev` pre-release](https://github.com/gureetk/seekgo/releases/tag/dev).
 It is replaced on each push and is not a release.
 
+The binaries are built from the release dependency set: `go.mod` with the
+upgrades in [`deploy/release-upgrades.txt`](deploy/release-upgrades.txt)
+applied, using the current stable Go. `go.mod` itself stays buildable with
+Go 1.24. CI tests both sets and scans the release set with `govulncheck`.
+
 ```sh
 ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 wget https://github.com/gureetk/seekgo/releases/download/dev/seekgo-linux-$ARCH \

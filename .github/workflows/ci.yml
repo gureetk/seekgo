@@ -14,14 +14,14 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  test:
-    name: vet, test, govulncheck
+  base:
+    name: base set (go.mod, Go 1.24), vet and test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: stable
+          go-version: "1.24"
           check-latest: true
       - run: go version
       - name: gofmt
@@ -33,10 +33,40 @@ jobs:
           missing=$(grep -L '^// SPDX-License-Identifier: AGPL-3.0-or-later' $(git ls-files '*.go') || true)
           if [ -n "$missing" ]; then echo "Missing SPDX header:"; echo "$missing"; exit 1; fi
       - run: go vet ./...
+      - run: go test ./...
+
+  test:
+    name: release set, vet, test -race, govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          check-latest: true
+      - run: go version
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: Build the release dependency set
+        run: sh .github/scripts/release-deps.sh
+      - name: Versions in the release set
+        env:
+          GOFLAGS: -modfile=go.release.mod
+        run: go list -m all
+      - run: go vet ./...
+        env:
+          GOFLAGS: -modfile=go.release.mod
       - run: go test -race ./...
+        env:
+          GOFLAGS: -modfile=go.release.mod
       - name: govulncheck
+        # govulncheck runs go commands outside the module too, where
+        # -modfile is an error, so scan this disposable checkout with the
+        # release set copied over go.mod and go.sum.
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          cp go.release.mod go.mod
+          cp go.release.sum go.sum
+          go list -m golang.org/x/net
           "$(go env GOPATH)/bin/govulncheck" ./...
 
   build:
@@ -51,6 +81,8 @@ jobs:
         with:
           go-version: stable
           check-latest: true
+      - name: Build the release dependency set
+        run: sh .github/scripts/release-deps.sh
       - name: Refresh the embedded CA bundle from the runner
         run: |
           cp /etc/ssl/certs/ca-certificates.crt internal/cacerts/roots.pem
@@ -60,6 +92,7 @@ jobs:
           CGO_ENABLED: "0"
           GOOS: linux
           GOARCH: ${{ matrix.goarch }}
+          GOFLAGS: -modfile=go.release.mod
         run: |
           name="seekgo-linux-${GOARCH}"
           go build -trimpath -tags netgo,osusergo \
@@ -69,6 +102,7 @@ jobs:
           file "dist/${name}" | tee /dev/stderr | grep -q 'statically linked'
           size=$(stat -c %s "dist/${name}")
           echo "${name}: ${size} bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          go version -m "dist/${name}" | grep -E '^\s+(go|dep)\s' | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: seekgo-linux-${{ matrix.goarch }}
@@ -176,7 +210,7 @@ jobs:
 
   release:
     name: publish the dev pre-release
-    needs: [test, build, smoke, scripts, service-openrc, service-systemd]
+    needs: [base, test, build, smoke, scripts, service-openrc, service-systemd]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

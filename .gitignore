@@ -1,3 +1,5 @@
 /dist/
 /seekgo
 *.headers
+/go.release.mod
+/go.release.sum

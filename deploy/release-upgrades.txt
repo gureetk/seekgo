@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Upgrades for the release dependency set, one module@version per line.
+#
+# go.mod is the base set: it stays at go 1.24.0 so that it builds with Go
+# 1.24. Fixes for some advisories need modules that require a newer Go, so
+# .github/scripts/release-deps.sh copies go.mod and go.sum to
+# go.release.mod and go.release.sum and applies this list there. CI builds,
+# tests and scans the release set with the current stable Go, and only
+# release-set binaries are published.
+#
+# Add a module here when govulncheck names it in the release job and the
+# fix cannot go into go.mod. Keep each at its newest version.
+
+# GO-2026-5026 (idna), reachable through azuretls-client's fhttp.
+golang.org/x/net@v0.63.0
+# GO-2026-5970.
+golang.org/x/text@v0.44.0
+# GO-2026-6865 (zstd), in the full client's body decoder.
+github.com/klauspost/compress@v1.20.5
