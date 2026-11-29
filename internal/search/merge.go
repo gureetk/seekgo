@@ -8,8 +8,24 @@ import (
 	"github.com/gureetk/seekgo/internal/engine"
 )
 
+// The ranking methods, as search.ranking names them.
+const (
+	// RankScore orders by score. It is the default.
+	RankScore = "score"
+	// RankInterleave takes rank 1 from each engine in Order, then rank 2,
+	// and so on.
+	RankInterleave = "interleave"
+	// RankSequential lists the first engine's results first, then the new
+	// results of the next engine, and so on.
+	RankSequential = "sequential"
+)
+
 // Ranking settings for Merge.
 type Ranking struct {
+	// Method is search.ranking: RankScore, RankInterleave or
+	// RankSequential. The empty string, and any other value, means
+	// RankScore.
+	Method string
 	// Weights by engine ID. An engine not listed has weight 1.
 	Weights map[string]float64
 	// Order is the engine order from the config. Ties go to the engine
@@ -35,18 +51,32 @@ type merged struct {
 	leadRank  int
 }
 
-// Merge dedupes the results of runs on DedupeKey and ranks them with the
-// score method: per result, the sum over the engines that returned it of
-// the engine's weight divided by its 1-based position. (SearXNG differs:
-// it multiplies the engines' weights together and by the number of
-// engines that returned the URL.)
+// Merge dedupes the results of runs on DedupeKey and ranks them by
+// rk.Method. The dedupe, and the Hits and Score of each result, are the same
+// for every method; only the order differs.
 //
-// Each engine counts once per result, at its best position. The link
-// shown is the lead engine's URL with tracking parameters removed, and
-// the title, snippet and image fields come from that engine too. The lead
-// engine is the one with the largest share of the score, ties to the
-// engine earlier in Order. Equal scores are ordered the same way: by lead
-// engine in Order, then by its position, then by first appearance.
+// Each engine counts once per result, at its best position. A result's
+// Score is the sum over the engines that returned it of the engine's weight
+// divided by its 1-based position. (SearXNG differs: it multiplies the
+// engines' weights together and by the number of engines that returned the
+// URL.) The link shown is the lead engine's URL with tracking parameters
+// removed, and the title, snippet and image fields come from that engine
+// too. The lead engine is the one with the largest share of the score, ties
+// to the engine earlier in Order.
+//
+// The order, by method. A position is the 1-based place in the engine's own
+// list, as Hit.Position has it, and an engine's place in Order decides every
+// tie between engines; engines not in Order come after those that are, in
+// the runs' order.
+//
+//   - score: by Score, highest first. Equal scores go by lead engine in
+//     Order, then by its position, then by first appearance.
+//   - interleave: rank 1 of each engine in Order, then rank 2, and so on. A
+//     result that several engines returned stands where the first of them
+//     reaches it.
+//   - sequential: the first engine's results in its order, then the
+//     results of the next engine that the earlier ones did not return, and
+//     so on.
 //
 // Results whose URL is not an absolute http or https URL are dropped.
 func Merge(runs []Run, rk Ranking) []engine.Result {
@@ -93,6 +123,26 @@ func Merge(runs []Run, rk Ranking) []engine.Result {
 		}
 	}
 
+	switch rk.Method {
+	case RankInterleave:
+		// Earliest by position, then by engine.
+		sortByHit(all, rank, func(h engine.Hit, engineRank int) [2]int { return [2]int{h.Position, engineRank} })
+	case RankSequential:
+		// Earliest by engine, then by position.
+		sortByHit(all, rank, func(h engine.Hit, engineRank int) [2]int { return [2]int{engineRank, h.Position} })
+	default:
+		sortByScore(all)
+	}
+	out := make([]engine.Result, len(all))
+	for i, m := range all {
+		out[i] = m.res
+	}
+	return out
+}
+
+// sortByScore orders results by Score, highest first, then by lead engine in
+// Order, then by the lead's position, then by first appearance.
+func sortByScore(all []*merged) {
 	slices.SortStableFunc(all, func(a, b *merged) int {
 		switch {
 		case a.res.Score > b.res.Score:
@@ -106,9 +156,33 @@ func Merge(runs []Run, rk Ranking) []engine.Result {
 		}
 		return a.first - b.first
 	})
-	out := make([]engine.Result, len(all))
-	for i, m := range all {
-		out[i] = m.res
+}
+
+// sortByHit orders results by their earliest hit. key turns a hit and its
+// engine's place in Order into the pair that is compared, first element
+// first; a result stands where the smallest pair among its hits puts it.
+// Two results never share a pair, since an engine has one result at each
+// position, so first appearance only settles a repeated engine ID.
+func sortByHit(all []*merged, rank map[string]int, key func(h engine.Hit, engineRank int) [2]int) {
+	less := func(a, b [2]int) bool { return a[0] < b[0] || a[0] == b[0] && a[1] < b[1] }
+	keys := make(map[*merged][2]int, len(all))
+	for _, m := range all {
+		best := key(m.res.Hits[0], rank[m.res.Hits[0].Engine])
+		for _, h := range m.res.Hits[1:] {
+			if k := key(h, rank[h.Engine]); less(k, best) {
+				best = k
+			}
+		}
+		keys[m] = best
 	}
-	return out
+	slices.SortStableFunc(all, func(a, b *merged) int {
+		ka, kb := keys[a], keys[b]
+		switch {
+		case less(ka, kb):
+			return -1
+		case less(kb, ka):
+			return 1
+		}
+		return a.first - b.first
+	})
 }

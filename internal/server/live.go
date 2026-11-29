@@ -116,8 +116,7 @@ func newClient(mode string, _ bool, opts netx.Options) (netx.Client, func(), err
 }
 
 // newSearcher returns the search core for the engines, from the config.
-// The ranking is score for every value of search.ranking: M6 builds the
-// other two.
+// search.ranking picks how the merged results are ordered.
 func newSearcher(cfg *config.Config, es func() *engineSet, s *Server) *search.Searcher {
 	weights := map[string]float64{}
 	for id, e := range cfg.Engines {
@@ -128,7 +127,7 @@ func newSearcher(cfg *config.Config, es func() *engineSet, s *Server) *search.Se
 			Timeout: cfg.Search.Timeout.Std(),
 			Client:  func(id string) netx.Client { return es().client(id) },
 		},
-		Ranking:    search.Ranking{Weights: weights, Order: cfg.Search.Order},
+		Ranking:    search.Ranking{Method: cfg.Search.Ranking, Weights: weights, Order: cfg.Search.Order},
 		Cache:      search.NewCache[*search.Results](cfg.Search.CacheTTL.Std(), cfg.Search.CacheEntries),
 		Log:        s.log,
 		LogQueries: cfg.Server.LogQueries,

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -270,6 +271,57 @@ func TestLiveSearchLogQueries(t *testing.T) {
 		}
 		if !strings.Contains(logs.String(), "engine=slow") || !strings.Contains(logs.String(), "outcome=timeout") {
 			t.Errorf("log_queries %v: the failed engine was not logged:\n%s", on, logs.String())
+		}
+	}
+}
+
+// resultOrder returns the letters of the pages https://<letter>.example/ in
+// the order the results page lists them.
+func resultOrder(body string, letters ...string) string {
+	type at struct {
+		letter string
+		pos    int
+	}
+	var found []at
+	for _, l := range letters {
+		if i := strings.Index(body, `<h2><a href="https://`+l+`.example/"`); i >= 0 {
+			found = append(found, at{l, i})
+		}
+	}
+	slices.SortFunc(found, func(a, b at) int { return a.pos - b.pos })
+	var out []string
+	for _, f := range found {
+		out = append(out, f.letter)
+	}
+	return strings.Join(out, " ")
+}
+
+// search.ranking picks how the merged results are ordered.
+func TestSearchRankingFromConfig(t *testing.T) {
+	// Bing (weight 1) returns a b c and DuckDuckGo (weight 0.5) d c, with
+	// bing first in search.order.
+	// score: a 1, c 1/3 + 0.5/2 = 0.58, then b and d at 0.5 (bing is
+	// earlier in the order).
+	// interleave: round 1 is a (bing) and d (duckduckgo), round 2 is b and
+	// c (duckduckgo's second, before bing's third).
+	// sequential: bing's a b c, then duckduckgo's new d.
+	for _, tc := range []struct{ ranking, want string }{
+		{"score", "a c b d"},
+		{"interleave", "a d b c"},
+		{"sequential", "a b c d"},
+	} {
+		s := newTestServer(t, func(c *config.Config) { c.Search.Ranking = tc.ranking })
+		site := func(l string) string { return "https://" + l + ".example/" }
+		useEngines(t, s,
+			&staticEngine{id: "bing", name: "Bing", results: results(site("a"), site("b"), site("c"))},
+			&staticEngine{id: "duckduckgo", name: "DuckDuckGo", results: results(site("d"), site("c"))},
+		)
+		w := get(t, s.Handler(), "/search?q=rust", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", tc.ranking, w.Code)
+		}
+		if got := resultOrder(w.Body.String(), "a", "b", "c", "d"); got != tc.want {
+			t.Errorf("search.ranking %q: order %q, want %q", tc.ranking, got, tc.want)
 		}
 	}
 }
