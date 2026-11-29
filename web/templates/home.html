@@ -1,22 +1,20 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<title>Seekgo</title>
-<link rel="stylesheet" href="/static/style.css">
-<link rel="search" type="application/opensearchdescription+xml" href="/opensearch.xml" title="Seekgo">
-</head>
-<body>
-<main>
-<h1>Seekgo</h1>
-<form action="/search" method="get" role="search">
-<input type="search" name="q" aria-label="Search" maxlength="500" autofocus>
-<button type="submit">Search</button>
+{{/* SPDX-License-Identifier: AGPL-3.0-or-later */ -}}
+{{/* Home, look B. */ -}}
+{{template "head" (t "site.name")}}
+<body class="home">
+{{template "skip"}}
+<header class="top">
+<a href="/preferences">{{t "nav.preferences"}}</a>
+</header>
+<main id="main">
+<h1 class="logo">{{t "site.name"}}</h1>
+<form class="search" action="/search" method="get" role="search">
+<input type="search" id="q" name="q" aria-label="{{t "home.search_label"}}" placeholder="{{t "home.placeholder"}}" maxlength="500" autocomplete="off" autofocus>
+<button type="submit">{{t "home.submit"}}</button>
 </form>
-<p class="note">Placeholder page. The real home page and search arrive in later milestones.</p>
 </main>
-<footer>Seekgo {{.Version}} · AGPL-3.0-or-later · <a href="https://github.com/gureetk/seekgo" rel="noreferrer noopener">source</a></footer>
+<footer class="foot">
+<span>{{t "footer.self_hosted"}}</span><span aria-hidden="true">·</span><span>{{t "footer.no_javascript"}}</span><span aria-hidden="true">·</span><a href="https://github.com/gureetk/seekgo" rel="noreferrer noopener">{{t "footer.source"}}</a>
+</footer>
 </body>
 </html>

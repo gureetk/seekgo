@@ -6,15 +6,18 @@ import (
 	"context"
 	"encoding/xml"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gureetk/seekgo/internal/config"
+	"github.com/gureetk/seekgo/web"
 )
 
 func newTestServer(t *testing.T, mutate func(*config.Config)) *Server {
@@ -78,15 +81,100 @@ func TestHome(t *testing.T) {
 		t.Errorf("Content-Type = %q", ct)
 	}
 	body := w.Body.String()
-	for _, want := range []string{"<title>Seekgo</title>", `action="/search"`, `href="/opensearch.xml"`, `href="/static/style.css"`} {
+	if !strings.HasPrefix(body, "<!doctype html>\n") {
+		t.Errorf("home page does not start with the doctype: %.40q", body)
+	}
+	for _, want := range []string{
+		`<html lang="en">`,
+		"<title>Seekgo</title>",
+		`<meta name="color-scheme" content="light dark">`,
+		`href="/static/style.css"`,
+		`href="/opensearch.xml"`,
+		`<a class="skip" href="#main">Skip to main content</a>`,
+		`<main id="main">`,
+		`<a href="/preferences">preferences</a>`,
+		`<h1 class="logo">Seekgo</h1>`,
+		`<form class="search" action="/search" method="get" role="search">`,
+		`name="q"`,
+		`aria-label="Search the web"`,
+		`placeholder="Search the web..."`,
+		`maxlength="500"`,
+		`<button type="submit">Search</button>`,
+		"<span>self-hosted</span>",
+		"<span>no javascript</span>",
+		`rel="noreferrer noopener"`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("home page lacks %q", want)
 		}
 	}
-	if strings.Contains(body, "<script") || strings.Contains(body, "style=") {
-		t.Error("home page has a script or an inline style, which the CSP blocks")
-	}
+	checkNoScriptOrInlineStyle(t, body)
 	checkSecurityHeaders(t, w)
+}
+
+// checkNoScriptOrInlineStyle fails on anything the CSP would block: scripts,
+// inline styles and event handler attributes.
+func checkNoScriptOrInlineStyle(t *testing.T, body string) {
+	t.Helper()
+	lower := strings.ToLower(body)
+	for _, bad := range []string{"<script", "style=", "<style", " onclick=", " onerror=", " onload=", "javascript:"} {
+		if strings.Contains(lower, bad) {
+			t.Errorf("page contains %q, which the CSP blocks or the plan forbids", bad)
+		}
+	}
+}
+
+// TestTemplateMessagesExist checks every {{t "key"}} in the templates
+// against the English catalog, including keys in branches a test does not
+// render.
+func TestTemplateMessagesExist(t *testing.T) {
+	s := newTestServer(t, nil)
+	files, err := fs.Glob(web.FS, "templates/*.html")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("templates: %v %v", files, err)
+	}
+	re := regexp.MustCompile(`\bt "([^"]+)"`)
+	seen := 0
+	for _, f := range files {
+		b, err := fs.ReadFile(web.FS, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+			seen++
+			if !s.cat.Has(m[1]) {
+				t.Errorf("%s uses %q, which en.toml lacks", f, m[1])
+			}
+		}
+	}
+	if seen == 0 {
+		t.Error("no messages found in the templates")
+	}
+}
+
+func TestStylesheetLookB(t *testing.T) {
+	b, err := fs.ReadFile(web.FS, "static/style.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(b)
+	for _, want := range []string{
+		"@media (prefers-color-scheme: dark)",
+		"ui-monospace",
+		"--bg: #f5f1ea", // light mono background
+		"--bg: #242424", // dark mono background
+		"--accent: #f0806a",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("style.css lacks %q", want)
+		}
+	}
+	// System fonts only and nothing fetched from elsewhere.
+	for _, bad := range []string{"@import", "@font-face", "url(", "http:", "https:"} {
+		if strings.Contains(css, bad) {
+			t.Errorf("style.css contains %q", bad)
+		}
+	}
 }
 
 func TestNotFoundHasSecurityHeaders(t *testing.T) {

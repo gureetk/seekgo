@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English messages. Every string a page shows comes from here. A key used
+# in a template but missing here fails the tests.
+
+[site]
+name = "Seekgo"
+
+[nav]
+preferences = "preferences"
+skip = "Skip to main content"
+
+[home]
+search_label = "Search the web"
+placeholder = "Search the web..."
+submit = "Search"
+
+[footer]
+self_hosted = "self-hosted"
+no_javascript = "no javascript"
+source = "source"

@@ -16,7 +16,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "home.html", struct{ Version string }{s.version})
+	s.render(w, "home.html", nil)
 }
 
 // render executes a template into a buffer first, so a template error

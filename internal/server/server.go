@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/gureetk/seekgo/internal/config"
+	"github.com/gureetk/seekgo/internal/i18n"
 	"github.com/gureetk/seekgo/web"
 )
 
@@ -29,6 +30,7 @@ type Server struct {
 	cfg     *config.Config
 	log     *slog.Logger
 	version string
+	cat     *i18n.Catalog
 	tmpl    *template.Template
 	static  fs.FS
 	trusted []netip.Prefix
@@ -41,7 +43,11 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 	if err != nil {
 		return nil, err
 	}
-	tmpl, err := template.ParseFS(web.FS, "templates/*.html")
+	cat, err := i18n.Load(web.FS, "en")
+	if err != nil {
+		return nil, fmt.Errorf("server: %w", err)
+	}
+	tmpl, err := parseTemplates(cat)
 	if err != nil {
 		return nil, fmt.Errorf("server: templates: %w", err)
 	}
@@ -53,12 +59,23 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 		cfg:     cfg,
 		log:     log,
 		version: version,
+		cat:     cat,
 		tmpl:    tmpl,
 		static:  static,
 		trusted: trusted,
 	}
 	s.handler = s.recoverPanics(s.securityHeaders(s.logRequests(s.routes())))
 	return s, nil
+}
+
+// parseTemplates parses every page with the catalog's functions: t looks
+// up a message and lang gives the page language.
+func parseTemplates(cat *i18n.Catalog) (*template.Template, error) {
+	funcs := template.FuncMap{
+		"t":    cat.T,
+		"lang": cat.Lang,
+	}
+	return template.New("").Funcs(funcs).ParseFS(web.FS, "templates/*.html")
 }
 
 // Handler returns the server's full handler chain.
