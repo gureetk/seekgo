@@ -19,6 +19,13 @@
   --on-accent: #1b1b1b;
   --accent-hover: brightness(.95);
   --focus: #c2432c;
+  --rule: #d9d2c7;
+  --box-rule: #d9d2c7;
+  --title: #1f1d1a;
+  --snippet: #5c564f;
+  --tab: #e0573f;
+  --link-accent: #b83a24;
+  --hover-bg: #ebe6dd;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -35,6 +42,13 @@
     --on-accent: #1b1b1b;
     --accent-hover: brightness(1.08);
     --focus: #f0806a;
+    --rule: #3a3a3a;
+    --box-rule: #3d3d3d;
+    --title: #ece5db;
+    --snippet: #a8a199;
+    --tab: #f0806a;
+    --link-accent: #f0806a;
+    --hover-bg: #2f2f2f;
   }
 }
 
@@ -149,7 +163,150 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
 }
 .foot a { color: var(--muted); }
 
+/* Web results */
+
+.bar { border-bottom: 1px solid var(--rule); }
+.bar-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+  padding: 14px 28px;
+}
+.brand {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--logo);
+}
+.bar-search { flex: 1 1 300px; max-width: 440px; margin: 0; }
+.bar-search input {
+  display: block;
+  width: 100%;
+  height: 40px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 14px;
+  font-size: 14px;
+  font-family: inherit;
+  color: var(--strong);
+  background: var(--field-bg);
+  border: 1px solid var(--field-border);
+  border-radius: 2px;
+}
+.prefs { margin-left: auto; font-size: 13px; color: var(--muted); padding: 12px 4px; }
+
+.tabs {
+  display: flex;
+  gap: 24px;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 13px;
+}
+.tabs a {
+  padding: 13px 4px 10px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+.tabs a[aria-current=page] {
+  color: var(--strong);
+  font-weight: 700;
+  border-bottom-color: var(--tab);
+}
+
+.wrap {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 28px 28px 56px;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px 56px;
+  align-items: flex-start;
+}
+.list { flex: 999 1 520px; min-width: 0; max-width: 660px; }
+
+.result { margin: 0 0 30px; }
+.result .url {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.result h2 {
+  margin: 3px 0 5px;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.result h2 a { color: var(--title); }
+.result p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--snippet);
+  overflow-wrap: anywhere;
+}
+.none { margin: 0 0 30px; color: var(--snippet); }
+
+.pages { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 14px; }
+.pages a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 2px;
+}
+.pages a:hover { background: var(--hover-bg); text-decoration: none; }
+.pages a[aria-current=page] {
+  border-color: var(--field-border);
+  color: var(--strong);
+  font-weight: 700;
+}
+.pages a.step { padding: 0 12px; }
+
+.infobox {
+  flex: 1 1 300px;
+  max-width: 340px;
+  box-sizing: border-box;
+  border: 1px solid var(--box-rule);
+}
+.infobox h2 {
+  margin: 0;
+  padding: 16px 20px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--strong);
+  border-bottom: 1px solid var(--box-rule);
+}
+.infobox-body { padding: 18px 20px 20px; }
+.infobox p { margin: 0 0 16px; font-size: 13px; line-height: 1.65; color: var(--snippet); }
+.infobox dl {
+  margin: 0 0 16px;
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.infobox dt { color: var(--muted); }
+.infobox dd { margin: 0; }
+.infobox .more { font-size: 12.5px; font-weight: 700; color: var(--link-accent); }
+.infobox .source { margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+/* Once the infobox no longer fits beside the list, it goes above it. */
+@media (max-width: 931px) {
+  .infobox { order: -1; flex-basis: 100%; max-width: 660px; }
+}
+
 @media (max-width: 480px) {
   .logo { font-size: 44px; }
   .search button { padding: 0 18px; }
+  .bar-in, .tabs { padding-left: 16px; padding-right: 16px; }
+  .wrap { padding: 20px 16px 40px; }
 }

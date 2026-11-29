@@ -5,8 +5,9 @@ several search engines, merges the results and shows them without
 JavaScript, trackers or third-party requests. It is one static binary with
 its templates embedded.
 
-Status: early development. The server, config and service files are in
-place; search arrives in later milestones.
+Status: early development. The server, config, service files and the
+home and results pages are in place. Until the engines arrive in a later
+milestone, `/search` shows the same built-in sample results for any query.
 
 ## Test builds
 

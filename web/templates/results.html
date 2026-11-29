@@ -1,0 +1,71 @@
+{{/* SPDX-License-Identifier: AGPL-3.0-or-later */ -}}
+{{/* Web results, look B. Every URL here has passed safeURL. */ -}}
+{{template "head" (t "results.title" .Query)}}
+<body class="serp">
+{{template "skip"}}
+<header class="bar">
+<div class="bar-in">
+<a class="brand" href="/">{{t "site.name"}}</a>
+<form class="bar-search" action="/search" method="get" role="search">
+<input type="search" name="q" value="{{.Query}}" aria-label="{{t "results.search_label"}}" maxlength="500" autocomplete="off">
+</form>
+<a class="prefs" href="/preferences">{{t "nav.preferences"}}</a>
+</div>
+</header>
+<nav class="tabs" aria-label="{{t "results.tabs_label"}}">
+<a href="/search?q={{.Query}}" aria-current="page">{{t "results.tab_all"}}</a>
+<a href="/search?q={{.Query}}&amp;categories=images">{{t "results.tab_images"}}</a>
+</nav>
+<div class="wrap">
+<main id="main" class="list">
+{{- range .Results}}
+<article class="result">
+<div class="url">{{.Display}}</div>
+<h2><a href="{{.URL}}" rel="noreferrer noopener">{{.Title}}</a></h2>
+{{- with .Content}}
+<p>{{.}}</p>
+{{- end}}
+</article>
+{{- else}}
+<p class="none">{{t "results.none" .Query}}</p>
+{{- end}}
+{{- with .Pages}}{{if or .Prev .Next}}
+<nav class="pages" aria-label="{{t "results.pages_label"}}">
+{{- if .Prev}}
+<a class="step" href="/search?q={{$.Query}}&amp;pageno={{.Prev}}" rel="prev">{{t "results.prev"}}</a>
+{{- end}}
+{{- range .Numbers}}
+<a href="/search?q={{$.Query}}&amp;pageno={{.N}}"{{if .Current}} aria-current="page"{{end}}>{{.N}}</a>
+{{- end}}
+{{- if .Next}}
+<a class="step" href="/search?q={{$.Query}}&amp;pageno={{.Next}}" rel="next">{{t "results.next"}}</a>
+{{- end}}
+</nav>
+{{- end}}{{end}}
+</main>
+{{- with .Infobox}}
+<aside class="infobox" aria-label="{{t "results.infobox_label"}}">
+<h2>{{.Title}}</h2>
+<div class="infobox-body">
+{{- with .Summary}}
+<p>{{.}}</p>
+{{- end}}
+{{- with .Facts}}
+<dl>
+{{- range .}}
+<dt>{{.Label}}</dt><dd>{{.Value}}</dd>
+{{- end}}
+</dl>
+{{- end}}
+{{- with .URL}}
+<a class="more" href="{{.}}" rel="noreferrer noopener">{{t "results.read_more"}}</a>
+{{- end}}
+{{- with .Source}}
+<div class="source">{{t "results.source" .}}</div>
+{{- end}}
+</div>
+</aside>
+{{- end}}
+</div>
+</body>
+</html>

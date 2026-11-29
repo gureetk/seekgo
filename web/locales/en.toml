@@ -18,3 +18,22 @@ submit = "Search"
 self_hosted = "self-hosted"
 no_javascript = "no javascript"
 source = "source"
+
+[results]
+title = "%s · Seekgo"
+search_label = "Search"
+tabs_label = "Search type"
+tab_all = "All"
+tab_images = "Images"
+none = "No results for “%s”."
+pages_label = "Pages"
+prev = "← prev"
+next = "next →"
+infobox_label = "Infobox"
+read_more = "Read more →"
+source = "source: %s"
+
+[errors]
+bad_request = "Bad request."
+query_too_long = "The query is too long: %d characters at most."
+search_failed = "The search failed. Try again in a moment."

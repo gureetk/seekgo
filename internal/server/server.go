@@ -35,6 +35,9 @@ type Server struct {
 	static  fs.FS
 	trusted []netip.Prefix
 	handler http.Handler
+
+	// webSearch serves /search. M5 replaces sampleSearch with the engines.
+	webSearch webSearchFunc
 }
 
 // New builds a server from a validated config.
@@ -63,6 +66,8 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 		tmpl:    tmpl,
 		static:  static,
 		trusted: trusted,
+
+		webSearch: sampleSearch,
 	}
 	s.handler = s.recoverPanics(s.securityHeaders(s.logRequests(s.routes())))
 	return s, nil
