@@ -359,6 +359,7 @@ func TestSearchPOSTBodyLimit(t *testing.T) {
 func TestSearchFailureAndLogging(t *testing.T) {
 	var logs bytes.Buffer
 	cfg := config.Defaults()
+	cfg.Imgproxy.CacheDir = t.TempDir()
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}

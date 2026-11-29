@@ -155,7 +155,14 @@ func TestRunServesAndStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var logs syncBuffer
 	done := make(chan int, 1)
-	go func() { done <- run(ctx, []string{"-listen", addr}, &bytes.Buffer{}, &logs, noEnv) }()
+	cacheDir := t.TempDir() // never the host's /var/cache/seekgo
+	env := func(k string) string {
+		if k == "SEEKGO_IMGPROXY_CACHE_DIR" {
+			return cacheDir
+		}
+		return ""
+	}
+	go func() { done <- run(ctx, []string{"-listen", addr}, &bytes.Buffer{}, &logs, env) }()
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {

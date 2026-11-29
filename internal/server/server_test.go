@@ -23,6 +23,7 @@ import (
 func newTestServer(t *testing.T, mutate func(*config.Config)) *Server {
 	t.Helper()
 	cfg := config.Defaults()
+	cfg.Imgproxy.CacheDir = t.TempDir() // never the host's /var/cache/seekgo
 	if mutate != nil {
 		mutate(cfg)
 	}

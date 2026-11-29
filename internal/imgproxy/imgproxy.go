@@ -30,6 +30,10 @@ const CacheControl = "public, max-age=86400"
 type Options struct {
 	// Secret is server.secret. Empty means a random key for this run.
 	Secret string
+	// CacheDir is imgproxy.cache_dir. Images are kept in its img
+	// subdirectory. Empty, or a directory that cannot be written, means
+	// no disk cache.
+	CacheDir string
 	// Log receives warnings. Nil discards them.
 	Log *slog.Logger
 }
@@ -38,6 +42,7 @@ type Options struct {
 type Proxy struct {
 	signer *Signer
 	fetch  *fetcher
+	cache  *Cache // nil when there is no disk cache
 	log    *slog.Logger
 }
 
@@ -59,7 +64,7 @@ func newProxy(opts Options, fo fetcherOptions) (*Proxy, error) {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &Proxy{signer: signer, fetch: newFetcher(fo), log: log}, nil
+	return &Proxy{signer: signer, fetch: newFetcher(fo), cache: OpenCache(opts.CacheDir, log), log: log}, nil
 }
 
 // Sign returns the proxied URL for an image URL that the server produced,
@@ -78,6 +83,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, code)
 		return
 	}
+	if img, ok := p.cache.Get(target); ok {
+		serveImage(w, img)
+		return
+	}
 	img, err := p.fetch.Fetch(r.Context(), target)
 	if err != nil {
 		p.log.Debug("image fetch failed", "host", hostOf(target), "reason", reason(err))
@@ -85,6 +94,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	serveImage(w, img)
+	p.cache.Put(target, img)
 }
 
 func serveImage(w http.ResponseWriter, img *Image) {

@@ -68,6 +68,7 @@ func TestImgRefusesBadOrMissingSignature(t *testing.T) {
 func TestImgFetchesThroughTheGuard(t *testing.T) {
 	var logs bytes.Buffer
 	cfg := config.Defaults()
+	cfg.Imgproxy.CacheDir = t.TempDir()
 	cfg.Server.Secret = "server secret for the img test"
 	s, err := New(cfg, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), "test")
 	if err != nil {

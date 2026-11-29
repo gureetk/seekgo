@@ -132,6 +132,13 @@ Environment variables override the file, and `-listen` overrides both:
 | `SEEKGO_OUTBOUND_CLIENT` | `outbound.client` |
 | `SEEKGO_IMGPROXY_CACHE_DIR` | `imgproxy.cache_dir` |
 
+Proxied thumbnails are cached on disk in the `img` subdirectory of
+`imgproxy.cache_dir` (default `/var/cache/seekgo`) for 7 days, up to 200 MB,
+oldest first out. If that directory cannot be written, Seekgo logs a warning
+and serves images without a disk cache. An empty `cache_dir` turns the cache
+off. Set `server.secret` to keep proxied image URLs valid across restarts;
+when it is empty, each start signs with a new random key.
+
 The default listen address is loopback, which suits a reverse proxy on the
 same host. In a container, or for a bare binary opened from another
 machine, listen on `0.0.0.0:8087` or the host's LAN address.

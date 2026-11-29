@@ -62,7 +62,11 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 	if err != nil {
 		return nil, err
 	}
-	img, err := imgproxy.New(imgproxy.Options{Secret: cfg.Server.Secret, Log: log})
+	img, err := imgproxy.New(imgproxy.Options{
+		Secret:   cfg.Server.Secret,
+		CacheDir: cfg.Imgproxy.CacheDir,
+		Log:      log,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("server: %w", err)
 	}
