@@ -8,6 +8,20 @@ its templates embedded.
 Status: early development. The server, config and service files are in
 place; search arrives in later milestones.
 
+## Test builds
+
+Every push to `main` publishes static binaries for linux/amd64 and
+linux/arm64, with SHA-256 files, to the rolling
+[`dev` pre-release](https://github.com/gureetk/seekgo/releases/tag/dev).
+It is replaced on each push and is not a release.
+
+```sh
+ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+wget https://github.com/gureetk/seekgo/releases/download/dev/seekgo-linux-$ARCH \
+     https://github.com/gureetk/seekgo/releases/download/dev/seekgo-linux-$ARCH.sha256
+sha256sum -c seekgo-linux-$ARCH.sha256 && chmod +x seekgo-linux-$ARCH
+```
+
 ## Run it
 
 ```sh
