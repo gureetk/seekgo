@@ -36,6 +36,9 @@ type Options struct {
 	CacheDir string
 	// Log receives warnings. Nil discards them.
 	Log *slog.Logger
+	// UserAgent is sent with every image fetch: outbound.user_agent.
+	// Empty means DefaultUserAgent.
+	UserAgent string
 }
 
 // Proxy serves /img.
@@ -63,6 +66,9 @@ func newProxy(opts Options, fo fetcherOptions) (*Proxy, error) {
 	log := opts.Log
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if fo.userAgent == "" {
+		fo.userAgent = opts.UserAgent
 	}
 	return &Proxy{signer: signer, fetch: newFetcher(fo), cache: OpenCache(opts.CacheDir, log), log: log}, nil
 }

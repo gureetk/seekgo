@@ -17,3 +17,16 @@
 {{define "skip" -}}
 <a class="skip" href="#main">{{t "nav.skip"}}</a>
 {{- end}}
+
+{{/* The top bar of the results and error pages. It takes the query. */}}
+{{define "bar" -}}
+<header class="bar">
+<div class="bar-in">
+<a class="brand" href="/">{{t "site.name"}}</a>
+<form class="bar-search" action="/search" method="get" role="search">
+<input type="search" name="q" value="{{.}}" aria-label="{{t "results.search_label"}}" maxlength="500" autocomplete="off">
+</form>
+<a class="prefs" href="/preferences">{{t "nav.preferences"}}</a>
+</div>
+</header>
+{{- end}}

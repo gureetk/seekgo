@@ -3,12 +3,16 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/gureetk/seekgo/internal/engine"
 )
 
 // Limits from the plan's Security section.
@@ -39,13 +43,19 @@ type fact struct{ Label, Value string }
 // webPage is one page of web results.
 type webPage struct {
 	Results []webResult
+	// Infobox is nil until the infobox milestone.
 	Infobox *infobox
-	More    bool // a next page may have results
+	// Last is the last page an enabled engine serves: later pages get no
+	// link.
+	Last int
+	// Unresponsive names the engines that gave no answer.
+	Unresponsive []string
 }
 
-// webSearchFunc runs a web search for one page. Until M5 wires in the
-// engines, the server uses sampleSearch.
-type webSearchFunc func(ctx context.Context, query string, page int) (webPage, error)
+// webSearchFunc runs a web search for one page. The server uses
+// liveSearch; tests can put a stub in its place. An *errNoAnswer means no
+// engine answered.
+type webSearchFunc func(ctx context.Context, q engine.Query) (webPage, error)
 
 // resultsView is what results.html renders. Every URL in it has passed
 // safeURL.
@@ -54,6 +64,16 @@ type resultsView struct {
 	Results []resultItem
 	Infobox *infoboxView
 	Pages   pager
+	// Notice names the engines that gave no answer, or is empty.
+	Notice string
+}
+
+// errorView is what error.html renders.
+type errorView struct {
+	Code    int
+	Query   string
+	Message string
+	Notice  string
 }
 
 type resultItem struct {
@@ -84,37 +104,80 @@ type pageNumber struct {
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	if err := r.ParseForm(); err != nil {
-		s.plainError(w, http.StatusBadRequest, "errors.bad_request")
+		s.errorPage(w, http.StatusBadRequest, "", s.msg("errors.bad_request"), "")
 		return
 	}
-	q := strings.TrimSpace(r.Form.Get("q"))
-	if q == "" {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+	text := normalizeQuery(r.Form.Get("q"))
+	if text == "" {
+		s.errorPage(w, http.StatusBadRequest, "", s.msg("errors.empty_query"), "")
 		return
 	}
-	if utf8.RuneCountInString(q) > maxQueryLen {
-		s.plainError(w, http.StatusBadRequest, "errors.query_too_long", maxQueryLen)
+	if utf8.RuneCountInString(text) > maxQueryLen {
+		s.errorPage(w, http.StatusBadRequest, "", s.msg("errors.query_too_long", maxQueryLen), "")
 		return
 	}
-	page := parsePage(r.Form.Get("pageno"))
+	q := engine.Query{
+		Text:       text,
+		Category:   engine.Web,
+		Page:       parsePage(r.Form.Get("pageno")),
+		SafeSearch: engine.SafeModerate,
+	}
 
-	res, err := s.webSearch(r.Context(), q, page)
+	res, err := s.webSearch(r.Context(), q)
 	if err != nil {
-		s.log.Warn("search failed", "err", err)
-		s.plainError(w, http.StatusBadGateway, "errors.search_failed")
+		var none *errNoAnswer
+		if errors.As(err, &none) {
+			s.log.Warn("search failed", "err", err)
+			s.errorPage(w, http.StatusBadGateway, text, s.msg("errors.search_failed"), s.notice(none.names))
+			return
+		}
+		// The visitor went away before the engines answered.
+		s.log.Debug("search abandoned", "err", err)
+		s.errorPage(w, http.StatusBadGateway, text, s.msg("errors.search_failed"), "")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "results.html", buildResultsView(q, page, res))
+	v := buildResultsView(text, q.PageNumber(), res)
+	v.Notice = s.notice(res.Unresponsive)
+	s.render(w, "results.html", v)
 }
 
-// plainError sends a plain-text error with a catalog message.
-func (s *Server) plainError(w http.ResponseWriter, code int, key string, args ...any) {
-	msg, err := s.cat.T(key, args...)
-	if err != nil {
-		msg = http.StatusText(code)
+// normalizeQuery trims the search text and collapses each run of white
+// space into one space, so that the cache key is stable.
+func normalizeQuery(q string) string {
+	return strings.Join(strings.Fields(q), " ")
+}
+
+// errorPage renders error.html, in the look B frame, with this status.
+func (s *Server) errorPage(w http.ResponseWriter, code int, query, message, notice string) {
+	var buf bytes.Buffer
+	if err := s.tmpl.ExecuteTemplate(&buf, "error.html", errorView{Code: code, Query: query, Message: message, Notice: notice}); err != nil {
+		s.log.Error("template", "name", "error.html", "err", err)
+		http.Error(w, http.StatusText(code), code)
+		return
 	}
-	http.Error(w, msg, code)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_, _ = buf.WriteTo(w)
+}
+
+// msg returns a catalog message, or the key if the catalog lacks it.
+func (s *Server) msg(key string, args ...any) string {
+	m, err := s.cat.T(key, args...)
+	if err != nil {
+		s.log.Error("catalog", "key", key, "err", err)
+		return key
+	}
+	return m
+}
+
+// notice is the line that names the engines that gave no answer, or "".
+func (s *Server) notice(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	return s.msg("results.unresponsive", strings.Join(names, ", "))
 }
 
 // parsePage reads pageno: 1 when missing or invalid, at most maxPage.
@@ -127,7 +190,11 @@ func parsePage(v string) int {
 }
 
 func buildResultsView(q string, page int, res webPage) resultsView {
-	v := resultsView{Query: q, Pages: makePager(page, res.More)}
+	last := res.Last
+	if len(res.Results) == 0 {
+		last = page
+	}
+	v := resultsView{Query: q, Pages: makePager(page, last)}
 	for _, r := range res.Results {
 		u, ok := safeURL(r.URL)
 		if !ok {
@@ -181,23 +248,20 @@ func displayURL(u *url.URL) string {
 }
 
 // makePager shows up to three page numbers around the current page, a
-// "prev" link after page 1 and a "next" link while more results may
-// follow, within maxPage.
-func makePager(cur int, more bool) pager {
+// "prev" link after page 1 and a "next" link up to last: the last page an
+// enabled engine serves, within maxPage.
+func makePager(cur, last int) pager {
 	var p pager
+	last = min(max(last, cur), maxPage)
 	if cur > 1 {
 		p.Prev = cur - 1
 	}
-	if more && cur < maxPage {
+	if cur < last {
 		p.Next = cur + 1
 	}
 	start := max(1, cur-1)
-	end := start + 2
-	if !more {
-		end = cur
-	}
-	if end > maxPage {
-		end = maxPage
+	end := min(start+2, last)
+	if end == maxPage {
 		start = max(1, end-2)
 	}
 	for n := start; n <= end; n++ {

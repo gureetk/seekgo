@@ -32,8 +32,12 @@ next = "next →"
 infobox_label = "Infobox"
 read_more = "Read more →"
 source = "source: %s"
+unresponsive = "No answer from %s."
 
 [errors]
+title = "Error %d · Seekgo"
+heading = "Error %d"
 bad_request = "Bad request."
+empty_query = "Type something to search for."
 query_too_long = "The query is too long: %d characters at most."
-search_failed = "The search failed. Try again in a moment."
+search_failed = "No search engine answered. Try again in a moment."

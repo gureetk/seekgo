@@ -4,6 +4,12 @@ package search
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"runtime/debug"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gureetk/seekgo/internal/engine"
@@ -17,6 +23,11 @@ type Searcher struct {
 	// Cache keeps finished searches and shares those in flight. Nil
 	// means neither.
 	Cache *Cache[*Results]
+	// Log receives a panic in a search. Nil means slog.Default().
+	Log *slog.Logger
+	// LogQueries lets the search text into the log (server.log_queries).
+	// Otherwise it is cut out of what is logged.
+	LogQueries bool
 }
 
 // Results is a finished search. Callers may share one Results through the
@@ -49,20 +60,77 @@ type EngineRun struct {
 // A search is kept in the cache only when every engine answered, with
 // results or without, so that a timeout or a block is not repeated from
 // the cache.
+//
+// A panic in the search is recovered and logged, and gives a result that
+// lists every engine as failed and is not kept. The cache runs each search
+// in its own goroutine, where an unrecovered panic would stop the server.
 func (s *Searcher) Search(ctx context.Context, engines []engine.Engine, q engine.Query) (res *Results, shared bool, err error) {
-	run := func(ctx context.Context) (*Results, bool) {
-		r := s.run(ctx, engines, q)
+	ids := engineIDs(engines)
+	run := func(ctx context.Context) (r *Results, keep bool) {
+		defer func() {
+			if p := recover(); p != nil {
+				msg := fmt.Sprint(p)
+				if !s.LogQueries {
+					msg = RedactQuery(msg, q.Text)
+				}
+				s.log().Error("search panic", "engines", strings.Join(ids, ","), "panic", msg, "stack", string(debug.Stack()))
+				r, keep = failed(q, ids, fmt.Errorf("search: panic: %s", msg)), false
+			}
+		}()
+		r = s.run(ctx, engines, q)
 		return r, len(r.Unresponsive) == 0
 	}
 	if s.Cache == nil {
 		r, _ := run(ctx)
 		return r, false, nil
 	}
+	return s.Cache.Do(ctx, KeyFor(q, ids), run)
+}
+
+func (s *Searcher) log() *slog.Logger {
+	if s.Log != nil {
+		return s.Log
+	}
+	return slog.Default()
+}
+
+// engineIDs returns the engines' IDs. An engine whose Info panics is
+// called "#<n>", its 1-based place in engines; the search itself then
+// panics and is recovered.
+func engineIDs(engines []engine.Engine) []string {
 	ids := make([]string, len(engines))
 	for i, e := range engines {
-		ids[i] = e.Info().ID
+		ids[i] = "#" + strconv.Itoa(i+1)
+		func() {
+			defer func() { _ = recover() }()
+			ids[i] = e.Info().ID
+		}()
 	}
-	return s.Cache.Do(ctx, KeyFor(q, ids), run)
+	return ids
+}
+
+// failed is the result of a search that panicked: every engine failed
+// with err.
+func failed(q engine.Query, ids []string, err error) *Results {
+	r := &Results{Query: q, Engines: make([]EngineRun, len(ids))}
+	for i, id := range ids {
+		r.Engines[i] = EngineRun{Engine: id, Outcome: engine.Failed, Err: err}
+		r.Unresponsive = append(r.Unresponsive, Unresponsive{Engine: id, Reason: engine.Failed})
+	}
+	return r
+}
+
+// RedactQuery replaces the search text in msg, as typed and as escaped in
+// a URL's query or path, with "[query]". Error messages can hold a request
+// URL, and the search text is not logged unless server.log_queries is on.
+func RedactQuery(msg, text string) string {
+	if strings.TrimSpace(text) == "" {
+		return msg
+	}
+	for _, form := range []string{text, url.QueryEscape(text), url.PathEscape(text), strings.ReplaceAll(url.QueryEscape(text), "+", "%20")} {
+		msg = strings.ReplaceAll(msg, form, "[query]")
+	}
+	return msg
 }
 
 func (s *Searcher) run(ctx context.Context, engines []engine.Engine, q engine.Query) *Results {

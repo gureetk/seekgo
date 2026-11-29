@@ -18,18 +18,67 @@ import (
 	"testing"
 
 	"github.com/gureetk/seekgo/internal/config"
+	"github.com/gureetk/seekgo/internal/engine"
 )
 
 // stubSearch returns a server whose /search serves page.
 func stubSearch(t *testing.T, page webPage) http.Handler {
 	t.Helper()
 	s := newTestServer(t, nil)
-	s.webSearch = func(context.Context, string, int) (webPage, error) { return page, nil }
+	s.webSearch = func(context.Context, engine.Query) (webPage, error) { return page, nil }
 	return s.Handler()
 }
 
+// samplePage is the design canvas's sample results page.
+var samplePage = webPage{
+	Results: []webResult{
+		{
+			URL:     "https://pkg.go.dev/embed",
+			Title:   "embed package - Go Packages",
+			Content: "Standard library package for including files and whole directory trees in a compiled Go program with the go:embed directive, exposed through the embed.FS type.",
+		},
+		{
+			URL:     "https://blog.example/go-embed-static",
+			Title:   "Serving static files from an embedded filesystem",
+			Content: "Walk through embedding a build output folder and serving it with http.FileServer, including how to strip the path prefix so URLs stay clean.",
+		},
+		{
+			URL:     "https://notes.example/single-binary-assets",
+			Title:   "Ship templates and assets inside one Go binary",
+			Content: "Why a single static binary is easier to deploy, and how to embed HTML templates, CSS and icons so nothing external is needed at runtime.",
+		},
+		{
+			URL:     "https://forum.example/t/embed-pattern-errors",
+			Title:   "go:embed pattern matches no files: what it means",
+			Content: "The usual causes of this build error, from hidden files being skipped to patterns that point outside the module directory.",
+		},
+		{
+			URL:     "https://dev.example/static-site-server",
+			Title:   "A static file server in under 100 lines of Go",
+			Content: "A small server that embeds its assets, sets cache headers from the file hash and falls back to an index page for unknown paths.",
+		},
+		{
+			URL:     "https://tutorials.example/embed-vs-bindata",
+			Title:   "embed vs go-bindata: do you still need a code generator?",
+			Content: "Compares the standard library approach with older asset generators on build time, binary size and developer workflow.",
+		},
+	},
+	Infobox: &infobox{
+		Title:   "Go (programming language)",
+		Summary: "A statically typed, compiled language created at Google, known for simple syntax, built-in concurrency and fast builds.",
+		Facts: []fact{
+			{"first appeared", "2009"},
+			{"designed by", "Robert Griesemer, Rob Pike, Ken Thompson"},
+			{"typing", "static, strong"},
+		},
+		URL:    "https://en.wikipedia.org/wiki/Go_(programming_language)",
+		Source: "wikipedia",
+	},
+	Last: maxPage,
+}
+
 func TestSearchSamplePage(t *testing.T) {
-	w := get(t, newTestServer(t, nil).Handler(), "/search?q=golang+embed+static+files", nil)
+	w := get(t, stubSearch(t, samplePage), "/search?q=golang+embed+static+files", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
 	}
@@ -244,21 +293,25 @@ func TestParsePage(t *testing.T) {
 
 func TestMakePager(t *testing.T) {
 	tests := []struct {
-		cur        int
-		more       bool
+		cur, last  int
 		prev, next int
 		numbers    []int
 	}{
-		{1, true, 0, 2, []int{1, 2, 3}},
-		{2, true, 1, 3, []int{1, 2, 3}},
-		{5, true, 4, 6, []int{4, 5, 6}},
-		{9, true, 8, 10, []int{8, 9, 10}},
-		{10, true, 9, 0, []int{8, 9, 10}},
-		{1, false, 0, 0, []int{1}},
-		{4, false, 3, 0, []int{3, 4}},
+		{1, 10, 0, 2, []int{1, 2, 3}},
+		{2, 10, 1, 3, []int{1, 2, 3}},
+		{5, 10, 4, 6, []int{4, 5, 6}},
+		{9, 10, 8, 10, []int{8, 9, 10}},
+		{10, 10, 9, 0, []int{8, 9, 10}},
+		{1, 1, 0, 0, []int{1}},
+		{4, 4, 3, 0, []int{3, 4}},
+		{1, 2, 0, 2, []int{1, 2}},
+		{2, 2, 1, 0, []int{1, 2}},
+		{3, 5, 2, 4, []int{2, 3, 4}},
+		{1, 99, 0, 2, []int{1, 2, 3}},
+		{3, 1, 2, 0, []int{2, 3}},
 	}
 	for _, tt := range tests {
-		p := makePager(tt.cur, tt.more)
+		p := makePager(tt.cur, tt.last)
 		var nums []int
 		for _, n := range p.Numbers {
 			nums = append(nums, n.N)
@@ -267,8 +320,8 @@ func TestMakePager(t *testing.T) {
 			}
 		}
 		if p.Prev != tt.prev || p.Next != tt.next || !reflect.DeepEqual(nums, tt.numbers) {
-			t.Errorf("makePager(%d, %v) = prev %d next %d %v; want prev %d next %d %v",
-				tt.cur, tt.more, p.Prev, p.Next, nums, tt.prev, tt.next, tt.numbers)
+			t.Errorf("makePager(%d, %d) = prev %d next %d %v; want prev %d next %d %v",
+				tt.cur, tt.last, p.Prev, p.Next, nums, tt.prev, tt.next, tt.numbers)
 		}
 	}
 }
@@ -276,9 +329,9 @@ func TestMakePager(t *testing.T) {
 func TestSearchPageParam(t *testing.T) {
 	var gotPage int
 	s := newTestServer(t, nil)
-	s.webSearch = func(_ context.Context, _ string, page int) (webPage, error) {
-		gotPage = page
-		return webPage{Results: []webResult{{URL: "https://a.example/", Title: "a"}}, More: true}, nil
+	s.webSearch = func(_ context.Context, q engine.Query) (webPage, error) {
+		gotPage = q.PageNumber()
+		return webPage{Results: []webResult{{URL: "https://a.example/", Title: "a"}}, Last: maxPage}, nil
 	}
 	w := get(t, s.Handler(), "/search?q=go&pageno=3", nil)
 	if gotPage != 3 {
@@ -307,12 +360,20 @@ func TestSearchNoResults(t *testing.T) {
 	}
 }
 
-func TestSearchEmptyQueryRedirectsHome(t *testing.T) {
-	for _, target := range []string{"/search", "/search?q=", "/search?q=%20%20"} {
+func TestSearchEmptyQuery(t *testing.T) {
+	for _, target := range []string{"/search", "/search?q=", "/search?q=%20%20", "/search?q=%09%0A"} {
 		w := get(t, newTestServer(t, nil).Handler(), target, nil)
-		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
-			t.Errorf("%s: got %d to %q, want 303 to /", target, w.Code, w.Header().Get("Location"))
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", target, w.Code)
 		}
+		body := w.Body.String()
+		for _, want := range []string{"<title>Error 400 · Seekgo</title>", `<a class="brand" href="/">Seekgo</a>`, "Type something to search for."} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: page lacks %q", target, want)
+			}
+		}
+		checkSecurityHeaders(t, w)
+		checkNoScriptOrInlineStyle(t, body)
 	}
 }
 
@@ -367,21 +428,18 @@ func TestSearchFailureAndLogging(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	failing := &staticEngine{id: "bing", name: "Bing", err: &url.Error{
+		Op: "Get", URL: "https://www.bing.com/search?q=secret+words", Err: errors.New("connection refused")}}
+	useEngines(t, s, failing)
 	h := s.Handler()
 
-	if w := get(t, h, "/search?q=secret+words", nil); w.Code != http.StatusOK {
-		t.Fatalf("status %d", w.Code)
-	}
-	s.webSearch = func(context.Context, string, int) (webPage, error) {
-		return webPage{}, errors.New("all engines failed")
-	}
 	w := get(t, h, "/search?q=secret+words", nil)
 	if w.Code != http.StatusBadGateway {
 		t.Errorf("status %d, want 502", w.Code)
 	}
 	checkSecurityHeaders(t, w)
-	if !strings.Contains(logs.String(), "all engines failed") {
-		t.Error("the failure was not logged")
+	if !strings.Contains(logs.String(), "connection refused") || !strings.Contains(logs.String(), "search failed") {
+		t.Errorf("the failure was not logged:\n%s", logs.String())
 	}
 	if strings.Contains(logs.String(), "secret") {
 		t.Errorf("query text reached the log:\n%s", logs.String())

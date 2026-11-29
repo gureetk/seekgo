@@ -1,0 +1,17 @@
+{{/* SPDX-License-Identifier: AGPL-3.0-or-later */ -}}
+{{/* An error page in the look B frame: 400 for a bad query, 502 when no engine answered. */ -}}
+{{template "head" (t "errors.title" .Code)}}
+<body class="serp">
+{{template "skip"}}
+{{template "bar" .Query}}
+<div class="wrap">
+<main id="main" class="list">
+<h1 class="error">{{t "errors.heading" .Code}}</h1>
+<p class="none">{{.Message}}</p>
+{{- with .Notice}}
+<p class="notice" role="status">{{.}}</p>
+{{- end}}
+</main>
+</div>
+</body>
+</html>

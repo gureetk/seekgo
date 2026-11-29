@@ -21,8 +21,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/gureetk/seekgo/internal/netx"
 )
 
 // DefaultPath is the last place Load looks for a config file. It is a
@@ -63,10 +66,19 @@ type SearchConfig struct {
 	CacheEntries int      `toml:"cache_entries"`
 }
 
-// OutboundConfig is the [outbound] section.
+// OutboundConfig is the [outbound] section: how Seekgo reaches the
+// engines.
 type OutboundConfig struct {
 	Client string `toml:"client"`
 	Rate   string `toml:"rate"`
+	// UserAgent is the plain client's User-Agent, also sent by the image
+	// proxy. Empty means the built-in current Firefox on Linux.
+	UserAgent string `toml:"user_agent"`
+	// Proxy is an optional http://, https://, socks5:// or socks5h://
+	// URL for every engine request. Empty means a direct connection.
+	Proxy string `toml:"proxy"`
+	// ForceIPv4 makes engine requests use IPv4 only.
+	ForceIPv4 bool `toml:"force_ipv4"`
 }
 
 // EngineConfig is one [engines.<name>] section, with defaults applied.
@@ -284,6 +296,10 @@ var EnvOverrides = []EnvOverride{
 		c.Outbound.Client = v
 		return nil
 	}},
+	{"SEEKGO_OUTBOUND_PROXY", "outbound.proxy", func(c *Config, v string) error {
+		c.Outbound.Proxy = v
+		return nil
+	}},
 	{"SEEKGO_IMGPROXY_CACHE_DIR", "imgproxy.cache_dir", func(c *Config, v string) error {
 		c.Imgproxy.CacheDir = v
 		return nil
@@ -363,6 +379,12 @@ func (c *Config) Validate() error {
 	if _, _, err := ParseRate(c.Outbound.Rate); err != nil {
 		add("outbound.rate %q: %v", c.Outbound.Rate, err)
 	}
+	if strings.IndexFunc(c.Outbound.UserAgent, unicode.IsControl) >= 0 {
+		add("outbound.user_agent: must not hold control characters")
+	}
+	if _, err := netx.ParseProxy(c.Outbound.Proxy); err != nil {
+		add("outbound.proxy: %v", err)
+	}
 
 	names := make([]string, 0, len(c.Engines))
 	for name := range c.Engines {
@@ -441,6 +463,9 @@ func (c *Config) Effective() ([]byte, error) {
 	cp := *c
 	if cp.Server.Secret != "" {
 		cp.Server.Secret = "<redacted>"
+	}
+	if u, err := netx.ParseProxy(cp.Outbound.Proxy); err == nil && u != nil {
+		cp.Outbound.Proxy = u.Redacted()
 	}
 	var buf bytes.Buffer
 	if err := toml.NewEncoder(&buf).Encode(cp); err != nil {

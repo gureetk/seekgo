@@ -250,6 +250,14 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
   overflow-wrap: anywhere;
 }
 .none { margin: 0 0 30px; color: var(--snippet); }
+.notice {
+  margin: 0 0 24px;
+  padding: 6px 12px;
+  border-left: 2px solid var(--accent);
+  font-size: 13px;
+  color: var(--muted);
+}
+.error { margin: 0 0 12px; font-size: 18px; font-weight: 500; color: var(--title); }
 
 .pages { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 14px; }
 .pages a {

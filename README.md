@@ -101,7 +101,8 @@ seekgo -healthcheck             # exit 0 if the running server answers /healthz
 seekgo -version
 ```
 
-Pages: `/` (home), `/healthz` (returns `ok`), `/opensearch.xml` (lets a
+Pages: `/` (home), `/search?q=…` (results from the enabled engines; Bing
+is the only engine built so far), `/healthz` (returns `ok`), `/opensearch.xml` (lets a
 browser add Seekgo as a search engine), `/img` (the image proxy: it serves
 only thumbnail URLs that Seekgo signed with `server.secret`, and refuses
 private, loopback and link-local addresses and ports other than 80 and 443).
@@ -130,6 +131,7 @@ Environment variables override the file, and `-listen` overrides both:
 | `SEEKGO_LOG_QUERIES` | `server.log_queries` |
 | `SEEKGO_SEARCH_TIMEOUT` | `search.timeout` |
 | `SEEKGO_OUTBOUND_CLIENT` | `outbound.client` |
+| `SEEKGO_OUTBOUND_PROXY` | `outbound.proxy` |
 | `SEEKGO_IMGPROXY_CACHE_DIR` | `imgproxy.cache_dir` |
 
 Proxied thumbnails are cached on disk in the `img` subdirectory of
@@ -143,11 +145,18 @@ The default listen address is loopback, which suits a reverse proxy on the
 same host. In a container, or for a bare binary opened from another
 machine, listen on `0.0.0.0:8087` or the host's LAN address.
 
+`[outbound]` also takes `user_agent` (the plain client's User-Agent, also
+sent by the image proxy; empty means a current Firefox on Linux), `proxy`
+(an `http://`, `https://`, `socks5://` or `socks5h://` URL; empty means a
+direct connection) and `force_ipv4` (`true` makes engine requests use IPv4
+only).
+
 Engines can go through a proxy (HTTP or SOCKS5), except an engine on
 HTTP/3, which is Brave: HTTP/3 runs over UDP, which an HTTP proxy cannot
 carry, and SOCKS5 UDP is not supported.
 
-Search text is not logged. Note that a reverse proxy in front of Seekgo
+Search text is not logged unless `server.log_queries = true`; engine
+errors are logged with it cut out. Note that a reverse proxy in front of Seekgo
 logs GET query strings by default.
 
 ## Licence

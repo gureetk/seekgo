@@ -716,3 +716,33 @@ func TestProxyServesImages(t *testing.T) {
 		t.Errorf("the log lacks the failure:\n%s", logs.String())
 	}
 }
+
+// Options.UserAgent replaces DefaultUserAgent.
+func TestProxyUserAgentOption(t *testing.T) {
+	n := newTestNet(t)
+	var mu sync.Mutex
+	var ua string
+	n.serve("img.example", "151.101.1.69", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		ua = r.Header.Get("User-Agent")
+		mu.Unlock()
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(pngBytes)
+	}))
+	p, err := newProxy(Options{Secret: "ua test secret", UserAgent: "Seekgo-test/1"}, fetcherOptions{resolver: n.res, dial: n.dial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.fetch.transport.CloseIdleConnections)
+	u, err := p.Sign("http://img.example/a.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, u, nil))
+	mu.Lock()
+	defer mu.Unlock()
+	if w.Code != http.StatusOK || ua != "Seekgo-test/1" {
+		t.Errorf("status %d, User-Agent %q", w.Code, ua)
+	}
+}

@@ -304,3 +304,49 @@ func TestDeployConfigIsValid(t *testing.T) {
 		t.Error("deploy/config.toml should only restate defaults")
 	}
 }
+
+func TestOutboundKeys(t *testing.T) {
+	cfg, err := parse([]byte(`[outbound]
+user_agent = "Seekgo-test/1"
+proxy = "socks5h://user:pw@127.0.0.1:1080"
+force_ipv4 = true
+`), Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := cfg.Outbound
+	if o.UserAgent != "Seekgo-test/1" || o.Proxy != "socks5h://user:pw@127.0.0.1:1080" || !o.ForceIPv4 || o.Client != "plain" {
+		t.Errorf("got %+v", o)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Error(err)
+	}
+	out, err := cfg.Effective()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), ":pw@") {
+		t.Errorf("proxy password printed:\n%s", out)
+	}
+
+	cfg, _, err = Load("", func(k string) string {
+		return map[string]string{"SEEKGO_OUTBOUND_PROXY": "http://proxy.example:3128"}[k]
+	})
+	if err != nil || cfg.Outbound.Proxy != "http://proxy.example:3128" {
+		t.Errorf("SEEKGO_OUTBOUND_PROXY: %q, %v", cfg.Outbound.Proxy, err)
+	}
+}
+
+func TestOutboundValidation(t *testing.T) {
+	for _, tc := range []struct{ ua, proxy, want string }{
+		{"Bad\r\nX-Injected: 1", "", "outbound.user_agent"},
+		{"", "ftp://proxy.example", "outbound.proxy"},
+		{"", "socks5://", "outbound.proxy"},
+	} {
+		c := Defaults()
+		c.Outbound.UserAgent, c.Outbound.Proxy = tc.ua, tc.proxy
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%q %q: %v, want an error naming %s", tc.ua, tc.proxy, err, tc.want)
+		}
+	}
+}

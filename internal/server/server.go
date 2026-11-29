@@ -19,6 +19,7 @@ import (
 	"github.com/gureetk/seekgo/internal/config"
 	"github.com/gureetk/seekgo/internal/i18n"
 	"github.com/gureetk/seekgo/internal/imgproxy"
+	"github.com/gureetk/seekgo/internal/search"
 	"github.com/gureetk/seekgo/web"
 )
 
@@ -40,7 +41,11 @@ type Server struct {
 	// img serves /img. M10 signs thumbnail URLs with img.Sign.
 	img *imgproxy.Proxy
 
-	// webSearch serves /search. M5 replaces sampleSearch with the engines.
+	// engines are the enabled engines with their clients, and searcher
+	// the search core over them.
+	engines  *engineSet
+	searcher *search.Searcher
+	// webSearch serves /search: liveSearch, or a stub in tests.
 	webSearch webSearchFunc
 }
 
@@ -63,12 +68,17 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 		return nil, err
 	}
 	img, err := imgproxy.New(imgproxy.Options{
-		Secret:   cfg.Server.Secret,
-		CacheDir: cfg.Imgproxy.CacheDir,
-		Log:      log,
+		Secret:    cfg.Server.Secret,
+		CacheDir:  cfg.Imgproxy.CacheDir,
+		Log:       log,
+		UserAgent: cfg.Outbound.UserAgent,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("server: %w", err)
+	}
+	engines, err := buildEngines(cfg)
+	if err != nil {
+		return nil, err
 	}
 	s := &Server{
 		cfg:     cfg,
@@ -79,9 +89,10 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 		static:  static,
 		trusted: trusted,
 		img:     img,
-
-		webSearch: sampleSearch,
+		engines: engines,
 	}
+	s.searcher = newSearcher(cfg, func() *engineSet { return s.engines }, s)
+	s.webSearch = s.liveSearch
 	s.handler = s.recoverPanics(s.securityHeaders(s.logRequests(s.routes())))
 	return s, nil
 }
@@ -111,6 +122,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		MaxHeaderBytes:    64 << 10,
 		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
 	}
+	defer s.engines.close()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 

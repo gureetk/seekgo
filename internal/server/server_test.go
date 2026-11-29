@@ -34,6 +34,8 @@ func newTestServer(t *testing.T, mutate func(*config.Config)) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Never a live engine: a fake that always has one result.
+	useEngines(t, s, &staticEngine{id: "bing", name: "Bing", results: results("https://a.example/")})
 	return s
 }
 
