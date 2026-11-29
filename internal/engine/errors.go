@@ -108,6 +108,9 @@ const (
 	ParseFailed Outcome = "parse error"
 	HTTPError   Outcome = "HTTP error"
 	Failed      Outcome = "error"
+	// Suspended is an engine that the health layer left out of a search
+	// before the fan-out. It was not asked.
+	Suspended Outcome = "suspended"
 )
 
 // Unresponsive reports an outcome that lists the engine as unresponsive.

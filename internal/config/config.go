@@ -47,6 +47,7 @@ type Config struct {
 	Engines  map[string]EngineConfig `toml:"engines"`
 	Imgproxy ImgproxyConfig          `toml:"imgproxy"`
 	API      APIConfig               `toml:"api"`
+	Health   HealthConfig            `toml:"health"`
 }
 
 // ServerConfig is the [server] section.
@@ -103,6 +104,47 @@ type APIConfig struct {
 	Enabled bool `toml:"enabled"`
 }
 
+// HealthConfig is the [health] section: when each kind of failure
+// suspends an engine, and for how long. Each is a table such as
+// [health.captcha] with after, first and cap.
+type HealthConfig struct {
+	Captcha     HealthRule `toml:"captcha"`
+	Blocked     HealthRule `toml:"blocked"`
+	RateLimited HealthRule `toml:"rate_limited"`
+	// Timeout covers timeouts, 5xx and other HTTP statuses, and
+	// connection errors.
+	Timeout HealthRule `toml:"timeout"`
+	Parse   HealthRule `toml:"parse"`
+}
+
+// HealthRule is one row of the plan's health table.
+type HealthRule struct {
+	// After is how many failures of this kind in a row suspend the
+	// engine.
+	After int `toml:"after"`
+	// First is the first suspension; each further one with no success
+	// between doubles, up to Cap.
+	First Duration `toml:"first"`
+	Cap   Duration `toml:"cap"`
+}
+
+// rules lists the [health] tables by name, for validation.
+func (h *HealthConfig) rules() []struct {
+	name string
+	rule HealthRule
+} {
+	return []struct {
+		name string
+		rule HealthRule
+	}{
+		{"captcha", h.Captcha}, {"blocked", h.Blocked}, {"rate_limited", h.RateLimited},
+		{"timeout", h.Timeout}, {"parse", h.Parse},
+	}
+}
+
+// MaxSuspension bounds a [health] cap.
+const MaxSuspension = 30 * 24 * time.Hour
+
 // engineFile is an [engines.<name>] section as written in the file. Nil
 // fields were not set and keep the engine's default.
 type engineFile struct {
@@ -121,6 +163,7 @@ type fileConfig struct {
 	Engines  map[string]engineFile `toml:"engines"`
 	Imgproxy ImgproxyConfig        `toml:"imgproxy"`
 	API      APIConfig             `toml:"api"`
+	Health   HealthConfig          `toml:"health"`
 }
 
 // Defaults returns the built-in configuration, which matches the plan's
@@ -151,6 +194,13 @@ func Defaults() *Config {
 		},
 		Imgproxy: ImgproxyConfig{
 			CacheDir: "/var/cache/seekgo",
+		},
+		Health: HealthConfig{
+			Captcha:     HealthRule{After: 1, First: Duration(30 * time.Minute), Cap: Duration(24 * time.Hour)},
+			Blocked:     HealthRule{After: 1, First: Duration(5 * time.Minute), Cap: Duration(6 * time.Hour)},
+			RateLimited: HealthRule{After: 1, First: Duration(5 * time.Minute), Cap: Duration(time.Hour)},
+			Timeout:     HealthRule{After: 3, First: Duration(30 * time.Second), Cap: Duration(5 * time.Minute)},
+			Parse:       HealthRule{After: 3, First: Duration(10 * time.Minute), Cap: Duration(time.Hour)},
 		},
 	}
 }
@@ -222,6 +272,7 @@ func parse(data []byte, base *Config) (*Config, error) {
 		Outbound: base.Outbound,
 		Imgproxy: base.Imgproxy,
 		API:      base.API,
+		Health:   base.Health,
 	}
 	md, err := toml.Decode(string(data), &fc)
 	if err != nil {
@@ -241,6 +292,7 @@ func parse(data []byte, base *Config) (*Config, error) {
 		Outbound: fc.Outbound,
 		Imgproxy: fc.Imgproxy,
 		API:      fc.API,
+		Health:   fc.Health,
 		Engines:  make(map[string]EngineConfig, len(base.Engines)),
 	}
 	for name, e := range base.Engines {
@@ -400,6 +452,18 @@ func (c *Config) Validate() error {
 	}
 	if _, err := netx.ParseProxy(c.Outbound.Proxy); err != nil {
 		add("outbound.proxy: %v", err)
+	}
+
+	for _, r := range c.Health.rules() {
+		if r.rule.After < 1 {
+			add("health.%s.after %d: want at least 1", r.name, r.rule.After)
+		}
+		if r.rule.First <= 0 {
+			add("health.%s.first %s: want more than 0", r.name, r.rule.First)
+		}
+		if r.rule.Cap < r.rule.First || r.rule.Cap.Std() > MaxSuspension {
+			add("health.%s.cap %s: want at least first (%s) and at most %s", r.name, r.rule.Cap, r.rule.First, MaxSuspension)
+		}
 	}
 
 	names := make([]string, 0, len(c.Engines))

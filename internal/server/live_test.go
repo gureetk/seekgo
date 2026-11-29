@@ -194,10 +194,11 @@ func TestLiveSearchNoEngines(t *testing.T) {
 func TestLiveSearchPanicGuard(t *testing.T) {
 	s := newTestServer(t, nil)
 	// Info calls: Register (1) and useEngines (2) here; then, for the
-	// search, Registry.Select (3) and the Searcher's cache key (4) in the
-	// handler, and the fan-out (5) in the cache's goroutine, which panics.
-	// Unrecovered there, it would stop the test binary.
-	bad := &staticEngine{id: "bad", name: "Bad", panicFrom: 5}
+	// search, Registry.Select (3), the suspension check (4) and the
+	// Searcher's cache key (5) in the handler, and the fan-out (6) in the
+	// cache's goroutine, which panics. Unrecovered there, it would stop
+	// the test binary.
+	bad := &staticEngine{id: "bad", name: "Bad", panicFrom: 6}
 	useEngines(t, s, &staticEngine{id: "bing", name: "Bing", results: results("https://a.example/")}, bad)
 	w := get(t, s.Handler(), "/search?q=rust", nil)
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "No answer from Bing, bad.") {

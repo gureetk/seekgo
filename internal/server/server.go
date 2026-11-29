@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/gureetk/seekgo/internal/config"
+	"github.com/gureetk/seekgo/internal/health"
 	"github.com/gureetk/seekgo/internal/i18n"
 	"github.com/gureetk/seekgo/internal/imgproxy"
 	"github.com/gureetk/seekgo/internal/search"
@@ -45,6 +46,9 @@ type Server struct {
 	// the search core over them.
 	engines  *engineSet
 	searcher *search.Searcher
+	// health keeps each engine's health, for the search core and
+	// /engines.
+	health *health.Tracker
 	// webSearch serves /search: liveSearch, or a stub in tests.
 	webSearch webSearchFunc
 }
@@ -90,6 +94,7 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 		trusted: trusted,
 		img:     img,
 		engines: engines,
+		health:  health.New(healthRules(cfg.Health), nil),
 	}
 	s.searcher = newSearcher(cfg, func() *engineSet { return s.engines }, s)
 	s.webSearch = s.liveSearch

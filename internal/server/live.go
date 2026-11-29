@@ -3,9 +3,7 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -15,6 +13,7 @@ import (
 	"github.com/gureetk/seekgo/internal/engine"
 	"github.com/gureetk/seekgo/internal/engine/bing"
 	"github.com/gureetk/seekgo/internal/engine/duckduckgo"
+	"github.com/gureetk/seekgo/internal/health"
 	"github.com/gureetk/seekgo/internal/netx"
 	"github.com/gureetk/seekgo/internal/search"
 )
@@ -133,6 +132,21 @@ func newSearcher(cfg *config.Config, es func() *engineSet, s *Server) *search.Se
 		Cache:      search.NewCache[*search.Results](cfg.Search.CacheTTL.Std(), cfg.Search.CacheEntries),
 		Log:        s.log,
 		LogQueries: cfg.Server.LogQueries,
+		Health:     s.health,
+	}
+}
+
+// healthRules returns the [health] tables as the health layer's rules.
+func healthRules(h config.HealthConfig) health.Rules {
+	rule := func(r config.HealthRule) health.Rule {
+		return health.Rule{After: r.After, First: r.First.Std(), Cap: r.Cap.Std()}
+	}
+	return health.Rules{
+		Captcha:     rule(h.Captcha),
+		Blocked:     rule(h.Blocked),
+		RateLimited: rule(h.RateLimited),
+		Timeout:     rule(h.Timeout),
+		Parse:       rule(h.Parse),
 	}
 }
 
@@ -150,55 +164,98 @@ func (e *errNoAnswer) Error() string {
 	return "no answer from " + strings.Join(e.names, ", ")
 }
 
-// runSearch asks the enabled engines that serve q's category, through
-// the search core, and returns the engines it asked. An *errNoAnswer with
-// no names means that no engine is enabled. Any other error means ctx
-// ended first.
-func (s *Server) runSearch(ctx context.Context, q engine.Query) (*search.Results, []engine.Engine, error) {
-	engines := s.engines.registry.Select(q.CategoryOrWeb(), s.engines.order)
-	if len(engines) == 0 {
-		return nil, nil, &errNoAnswer{}
+// searchRun is one search as the server ran it.
+type searchRun struct {
+	res *search.Results
+	// engines are the enabled engines that serve the category, in
+	// search order, suspended ones included.
+	engines []engine.Engine
+	// leftOut are the engines left out before the fan-out, with the
+	// reason. They belong to this request and are never cached.
+	leftOut []search.Unresponsive
+}
+
+// unresponsive lists the engines left out and those that gave no
+// answer, in search order.
+func (r *searchRun) unresponsive(order []string) []search.Unresponsive {
+	out := append(append([]search.Unresponsive(nil), r.leftOut...), r.res.Unresponsive...)
+	place := func(id string) int {
+		if i := slices.Index(order, id); i >= 0 {
+			return i
+		}
+		return len(order)
 	}
-	start := time.Now()
-	res, shared, err := s.searcher.Search(ctx, engines, q)
-	if err != nil {
-		return nil, nil, err
-	}
-	s.logSearch(q, res, shared, time.Since(start))
-	return res, engines, nil
+	slices.SortStableFunc(out, func(a, b search.Unresponsive) int { return place(a.Engine) - place(b.Engine) })
+	return out
 }
 
 // everyEngineFailed reports a search in which at least one engine was
-// asked and none of those answered. Engines skipped for the page or the
-// category were not asked.
-func everyEngineFailed(res *search.Results) bool {
-	asked := 0
-	for _, run := range res.Engines {
+// asked or left out, and none answered. Engines skipped for the page or
+// the category do not count.
+func (r *searchRun) everyEngineFailed() bool {
+	asked := len(r.leftOut)
+	for _, run := range r.res.Engines {
 		if run.Outcome != engine.Skipped {
 			asked++
 		}
 	}
-	return asked > 0 && len(res.Unresponsive) == asked
+	return asked > 0 && len(r.res.Unresponsive)+len(r.leftOut) == asked
+}
+
+// runSearch asks the enabled engines that serve q's category, through
+// the search core. A suspended engine that would serve q is left out
+// before the fan-out, so the others' results are still cached. An
+// *errNoAnswer with no names means that no engine is enabled. Any other
+// error means ctx ended first.
+func (s *Server) runSearch(ctx context.Context, q engine.Query) (*searchRun, error) {
+	engines := s.engines.registry.Select(q.CategoryOrWeb(), s.engines.order)
+	if len(engines) == 0 {
+		return nil, &errNoAnswer{}
+	}
+	run := &searchRun{engines: engines}
+	asked := make([]engine.Engine, 0, len(engines))
+	for _, e := range engines {
+		info := safeInfo(e)
+		if info.Serves(q) {
+			if _, ok := s.health.Suspended(info.ID); ok {
+				run.leftOut = append(run.leftOut, search.Unresponsive{Engine: info.ID, Reason: engine.Suspended})
+				continue
+			}
+		}
+		asked = append(asked, e)
+	}
+	if len(asked) == 0 {
+		run.res = &search.Results{Query: q}
+		return run, nil
+	}
+	start := time.Now()
+	res, shared, err := s.searcher.Search(ctx, asked, q)
+	if err != nil {
+		return nil, err
+	}
+	run.res = res
+	s.logSearch(q, res, shared, time.Since(start))
+	return run, nil
 }
 
 // liveSearch is the /search web search for the results page.
 func (s *Server) liveSearch(ctx context.Context, q engine.Query) (webPage, error) {
-	res, engines, err := s.runSearch(ctx, q)
+	run, err := s.runSearch(ctx, q)
 	if err != nil {
 		return webPage{}, err
 	}
 	page := webPage{Last: q.PageNumber()}
-	for _, u := range res.Unresponsive {
+	for _, u := range run.unresponsive(s.engines.order) {
 		page.Unresponsive = append(page.Unresponsive, s.engineName(u.Engine))
 	}
-	if everyEngineFailed(res) {
+	if run.everyEngineFailed() {
 		return webPage{}, &errNoAnswer{names: page.Unresponsive}
 	}
-	for _, r := range res.Results {
+	for _, r := range run.res.Results {
 		page.Results = append(page.Results, webResult{URL: r.URL, Title: r.Title, Content: r.Snippet})
 	}
 	if len(page.Results) > 0 {
-		page.Last = lastPage(engines, q)
+		page.Last = lastPage(run.engines, q)
 	}
 	return page, nil
 }
@@ -269,10 +326,5 @@ func (s *Server) errText(err error, text string) string {
 	if s.cfg.Server.LogQueries {
 		return err.Error()
 	}
-	msg := err.Error()
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		msg = strings.ReplaceAll(msg, ue.URL, "[url]")
-	}
-	return search.RedactQuery(msg, text)
+	return search.RedactError(err, text)
 }

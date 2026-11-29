@@ -56,7 +56,7 @@ func searchCategory(c engine.Category) string {
 // failed is still a 200, with the engines in unresponsive_engines, as in
 // SearXNG.
 func (s *Server) searchJSON(w http.ResponseWriter, r *http.Request, q engine.Query) {
-	res, _, err := s.runSearch(r.Context(), q)
+	run, err := s.runSearch(r.Context(), q)
 	if err != nil {
 		var none *errNoAnswer
 		if errors.As(err, &none) {
@@ -75,7 +75,7 @@ func (s *Server) searchJSON(w http.ResponseWriter, r *http.Request, q engine.Que
 		Suggestions:         []string{},
 		UnresponsiveEngines: [][2]string{},
 	}
-	for _, rr := range res.Results {
+	for _, rr := range run.res.Results {
 		u, ok := safeURL(rr.URL)
 		if !ok {
 			continue
@@ -98,7 +98,7 @@ func (s *Server) searchJSON(w http.ResponseWriter, r *http.Request, q engine.Que
 		out.Results = append(out.Results, jr)
 	}
 	out.NumberOfResults = len(out.Results)
-	for _, u := range res.Unresponsive {
+	for _, u := range run.unresponsive(s.engines.order) {
 		out.UnresponsiveEngines = append(out.UnresponsiveEngines, [2]string{u.Engine, string(u.Reason)})
 	}
 	s.writeJSON(w, http.StatusOK, out)

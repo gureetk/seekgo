@@ -4,6 +4,7 @@ package search
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gureetk/seekgo/internal/engine"
+	"github.com/gureetk/seekgo/internal/health"
 )
 
 // Searcher runs a whole search: the fan-out, then Merge, through the
@@ -28,6 +30,10 @@ type Searcher struct {
 	// LogQueries lets the search text into the log (server.log_queries).
 	// Otherwise it is cut out of what is logged.
 	LogQueries bool
+	// Health, when set, gets each engine's outcome once for each real
+	// fan-out: never for an answer from the cache or from a shared run,
+	// nor for a skipped engine or a search that the caller cancelled.
+	Health *health.Tracker
 }
 
 // Results is a finished search. Callers may share one Results through the
@@ -78,6 +84,7 @@ func (s *Searcher) Search(ctx context.Context, engines []engine.Engine, q engine
 			}
 		}()
 		r = s.run(ctx, engines, q)
+		s.report(ctx, q, r)
 		return r, len(r.Unresponsive) == 0
 	}
 	if s.Cache == nil {
@@ -118,6 +125,42 @@ func failed(q engine.Query, ids []string, err error) *Results {
 		r.Unresponsive = append(r.Unresponsive, Unresponsive{Engine: id, Reason: engine.Failed})
 	}
 	return r
+}
+
+// report gives Health each engine's outcome of one real fan-out. A search
+// that the caller cancelled counts neither way. Under the cache the
+// fan-out's context is never cancelled, so this holds only without one.
+func (s *Searcher) report(ctx context.Context, q engine.Query, r *Results) {
+	if s.Health == nil || errors.Is(ctx.Err(), context.Canceled) {
+		return
+	}
+	reports := make([]health.Report, 0, len(r.Engines))
+	for _, run := range r.Engines {
+		if errors.Is(run.Err, context.Canceled) {
+			return
+		}
+		if run.Outcome == engine.Skipped {
+			continue
+		}
+		rep := health.Report{Engine: run.Engine, Outcome: run.Outcome, Took: run.Took}
+		if run.Err != nil {
+			rep.Error = RedactError(run.Err, q.Text)
+		}
+		reports = append(reports, rep)
+	}
+	s.Health.Record(q.PageNumber(), reports)
+}
+
+// RedactError returns err's message without the search text. A
+// *url.Error gives "[url]" in place of its URL, which holds the query,
+// and RedactQuery cuts the text from the rest.
+func RedactError(err error, text string) string {
+	msg := err.Error()
+	var ue *url.Error
+	if errors.As(err, &ue) && ue.URL != "" {
+		msg = strings.ReplaceAll(msg, ue.URL, "[url]")
+	}
+	return RedactQuery(msg, text)
 }
 
 // RedactQuery replaces the search text in msg, as typed and as escaped in

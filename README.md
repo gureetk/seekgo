@@ -156,6 +156,24 @@ Engines can go through a proxy (HTTP or SOCKS5), except an engine on
 HTTP/3, which is Brave: HTTP/3 runs over UDP, which an HTTP proxy cannot
 carry, and SOCKS5 UDP is not supported.
 
+An engine that answers with a captcha, a block (403) or a rate limit (429)
+is suspended at once; timeouts, other HTTP or connection errors and pages
+Seekgo cannot read suspend it after three in a row. A suspended engine is
+left out of searches and listed as `suspended`. Each further suspension
+with no success between lasts twice as long, up to a cap, and one success
+resets that. A search that finds nothing counts as a success. The state is
+kept in memory, so a restart clears it. Each kind has a table under
+`[health]` with `after` (failures in a row), `first` (the first
+suspension) and `cap`:
+
+| Table | `after` | `first` | `cap` |
+| --- | --- | --- | --- |
+| `[health.captcha]` | 1 | 30m | 24h |
+| `[health.blocked]` | 1 | 5m | 6h |
+| `[health.rate_limited]` | 1 | 5m | 1h |
+| `[health.timeout]` (also 5xx and connection errors) | 3 | 30s | 5m |
+| `[health.parse]` | 3 | 10m | 1h |
+
 Search text is not logged unless `server.log_queries = true`; engine
 errors are logged with it cut out. Note that a reverse proxy in front of Seekgo
 logs GET query strings by default.
