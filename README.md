@@ -22,6 +22,43 @@ wget https://github.com/gureetk/seekgo/releases/download/dev/seekgo-linux-$ARCH 
 sha256sum -c seekgo-linux-$ARCH.sha256 && chmod +x seekgo-linux-$ARCH
 ```
 
+## Install on Alpine (OpenRC)
+
+As root on the Alpine host or LXC:
+
+```sh
+ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+BASE=https://github.com/gureetk/seekgo/releases/download/dev
+wget $BASE/seekgo-linux-$ARCH $BASE/seekgo-linux-$ARCH.sha256 $BASE/install.sh
+sha256sum -c seekgo-linux-$ARCH.sha256
+sh install.sh seekgo-linux-$ARCH
+```
+
+`install.sh` creates the `seekgo` system user, installs
+`/usr/local/bin/seekgo`, writes `/etc/seekgo/config.toml` if there is none,
+creates `/var/cache/seekgo` and `/var/log/seekgo`, installs
+`/etc/init.d/seekgo` and `/etc/logrotate.d/seekgo`, and adds the service
+to the default runlevel. It does not start the service.
+
+The config listens on loopback. To open Seekgo from other machines, set
+the listen address, then start it:
+
+```sh
+sed -i 's/^listen = .*/listen = "0.0.0.0:8087"/' /etc/seekgo/config.toml
+rc-service seekgo start
+```
+
+The service runs under `supervise-daemon`, which restarts it if it dies
+and runs `seekgo -healthcheck` every minute. Logs go to
+`/var/log/seekgo/seekgo.log`; `apk add logrotate` rotates them weekly.
+
+To upgrade, fetch the new binary and run `install.sh` again. It keeps the
+config and restarts the service if it was running.
+
+Where systemd is running instead, `install.sh` installs
+`/etc/systemd/system/seekgo.service` and enables it; start it with
+`systemctl start seekgo`. Logs go to the journal.
+
 ## Run it
 
 ```sh

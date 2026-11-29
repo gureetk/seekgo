@@ -293,3 +293,14 @@ func TestEffectiveRoundTripsAndRedacts(t *testing.T) {
 		t.Errorf("round trip differs:\n%s", out)
 	}
 }
+
+// TestDeployConfigIsValid checks the config that install.sh writes.
+func TestDeployConfigIsValid(t *testing.T) {
+	cfg, _, err := Load("../../deploy/config.toml", noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, Defaults()) {
+		t.Error("deploy/config.toml should only restate defaults")
+	}
+}

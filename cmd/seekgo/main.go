@@ -120,7 +120,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, path strin
 		file = "none (built-in defaults)"
 	}
 	log.Info("seekgo started", "version", fullVersion(), "go", runtime.Version(),
-		"config", file, "listen", ln.Addr().String())
+		"config", file, "listen", cfg.Server.Listen)
 	if err := srv.Serve(ctx, ln); err != nil {
 		return err
 	}

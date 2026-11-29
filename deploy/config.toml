@@ -1,0 +1,7 @@
+# Seekgo config. Every key is optional: built-in defaults apply to the rest.
+# Show the effective config: seekgo -config /etc/seekgo/config.toml -check-config
+
+[server]
+# Loopback suits a reverse proxy on this host. To open Seekgo from other
+# machines, use "0.0.0.0:8087" or this host's LAN address.
+listen = "127.0.0.1:8087"

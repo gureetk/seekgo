@@ -127,9 +127,56 @@ jobs:
         if: failure()
         run: docker logs seekgo || true
 
+  scripts:
+    name: shell scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Syntax
+        run: |
+          for f in deploy/*.sh deploy/seekgo.initd .github/scripts/*.sh; do
+            sh -n "$f"
+          done
+      - name: shellcheck
+        run: |
+          shellcheck --version | head -n 2
+          shellcheck -s sh deploy/*.sh .github/scripts/*.sh
+          shellcheck -s sh -e SC2034 deploy/seekgo.initd
+      - name: install.sh matches deploy/
+        run: sh deploy/check-install-sync.sh
+
+  service-openrc:
+    name: OpenRC service in alpine
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: seekgo-linux-amd64
+          path: dist
+      - name: install.sh, then start, restart, kill and upgrade the service
+        run: |
+          cp deploy/install.sh dist/
+          docker run --rm -v "$PWD/dist:/opt/dist:ro" -v "$PWD/.github/scripts:/opt/ci:ro" \
+            alpine sh /opt/ci/openrc-test.sh
+
+  service-systemd:
+    name: systemd service on the runner
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: seekgo-linux-amd64
+          path: dist
+      - name: install.sh, then start, restart, kill and upgrade the service
+        run: sudo sh .github/scripts/systemd-test.sh dist/seekgo-linux-amd64
+
   release:
     name: publish the dev pre-release
-    needs: [test, build, smoke]
+    needs: [test, build, smoke, scripts, service-openrc, service-systemd]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -138,11 +185,16 @@ jobs:
       group: dev-release
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: deploy/install.sh
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v8
         with:
           pattern: seekgo-linux-*
           path: dist
           merge-multiple: true
+      - run: cp deploy/install.sh dist/install.sh
       - name: Replace the rolling dev pre-release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -164,6 +216,13 @@ jobs:
           wget ${base}/seekgo-linux-\$ARCH ${base}/seekgo-linux-\$ARCH.sha256
           sha256sum -c seekgo-linux-\$ARCH.sha256
           chmod +x seekgo-linux-\$ARCH
+          \`\`\`
+
+          To install it as a service (OpenRC on Alpine, or systemd), as root:
+
+          \`\`\`sh
+          wget ${base}/install.sh
+          sh install.sh seekgo-linux-\$ARCH
           \`\`\`
           EOF
           gh release delete dev --cleanup-tag --yes || true
