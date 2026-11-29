@@ -39,7 +39,9 @@ const (
 //
 // Each file is the image's Content-Type, a newline, then the image. Files
 // are written to a temporary name and renamed, so a reader never sees half
-// a file.
+// a file. The rename and the index update happen under one hold of the
+// lock, and so do dropping an entry and removing its file, so the index
+// and the files on disk always agree.
 type Cache struct {
 	dir      string
 	ttl      time.Duration
@@ -52,11 +54,15 @@ type Cache struct {
 	entries  map[string]cacheEntry
 	total    int64
 	lastWarn time.Time
+	// gen numbers the entries, so a reader that failed drops only the
+	// entry it read, not a newer one for the same key.
+	gen uint64
 }
 
 type cacheEntry struct {
 	size int64
 	mod  time.Time
+	gen  uint64
 }
 
 // OpenCache opens or creates the cache under dir. If dir cannot be
@@ -133,17 +139,18 @@ func (c *Cache) scan() error {
 			os.Remove(path)
 			return nil
 		}
-		c.entries[name] = cacheEntry{size: info.Size(), mod: info.ModTime()}
-		c.total += info.Size()
+		c.addLocked(name, info.Size(), info.ModTime())
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
-	victims := c.evictLocked()
+	err = c.evictLocked()
 	c.mu.Unlock()
-	c.remove(victims)
+	if err != nil {
+		c.warn("image cache eviction failed", err)
+	}
 	return nil
 }
 
@@ -175,21 +182,19 @@ func (c *Cache) Get(target string) (*Image, bool) {
 	c.mu.Lock()
 	e, ok := c.entries[key]
 	if ok && c.now().Sub(e.mod) > c.ttl {
-		c.dropLocked(key)
-		c.mu.Unlock()
-		os.Remove(c.path(key))
-		return nil, false
+		_ = c.removeLocked(key)
+		ok = false
 	}
 	c.mu.Unlock()
 	if !ok {
 		return nil, false
 	}
 
+	// The read runs outside the lock. A rename is atomic, so it gets
+	// either the file it looked up or a newer one, never half of one.
 	data, err := os.ReadFile(c.path(key))
 	if err != nil {
-		c.mu.Lock()
-		c.dropLocked(key)
-		c.mu.Unlock()
+		c.dropIfSame(key, e.gen)
 		if !errors.Is(err, fs.ErrNotExist) {
 			c.warn("image cache read failed", err)
 		}
@@ -197,13 +202,21 @@ func (c *Cache) Get(target string) (*Image, bool) {
 	}
 	img, err := decodeEntry(data)
 	if err != nil {
-		c.mu.Lock()
-		c.dropLocked(key)
-		c.mu.Unlock()
-		os.Remove(c.path(key))
+		c.dropIfSame(key, e.gen)
 		return nil, false
 	}
 	return img, true
+}
+
+// dropIfSame drops the entry for key, and removes its file, if it is
+// still the entry of generation gen. A newer Put of the same key keeps
+// its entry and its file.
+func (c *Cache) dropIfSame(key string, gen uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.entries[key]; ok && e.gen == gen {
+		_ = c.removeLocked(key)
+	}
 }
 
 // Put stores img for target. A failure is logged, at most once a minute,
@@ -217,47 +230,63 @@ func (c *Cache) Put(target string, img *Image) {
 		return
 	}
 	key := cacheKey(target)
-	if err := c.write(key, data); err != nil {
+	now := c.now()
+	tmp, err := c.writeTemp(key, data, now)
+	if err != nil {
 		c.warn("image cache write failed; serving without caching", err)
 		return
 	}
 	c.mu.Lock()
-	c.dropLocked(key)
-	c.entries[key] = cacheEntry{size: int64(len(data)), mod: c.now()}
-	c.total += int64(len(data))
-	victims := c.evictLocked()
+	if err = os.Rename(tmp, c.path(key)); err != nil {
+		os.Remove(tmp)
+	} else {
+		c.dropLocked(key)
+		c.addLocked(key, int64(len(data)), now)
+		if eerr := c.evictLocked(); eerr != nil {
+			c.mu.Unlock()
+			c.warn("image cache eviction failed", eerr)
+			return
+		}
+	}
 	c.mu.Unlock()
-	c.remove(victims)
+	if err != nil {
+		c.warn("image cache write failed; serving without caching", err)
+	}
 }
 
-func (c *Cache) write(key string, data []byte) error {
-	dst := c.path(key)
-	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
-		return err
+// writeTemp writes data to a temporary file beside key's file, with its
+// time set to now, and returns the temporary file's path. Put renames it
+// into place under the lock.
+func (c *Cache) writeTemp(key string, data []byte, now time.Time) (string, error) {
+	dir := filepath.Dir(c.path(key))
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", err
 	}
-	f, err := os.CreateTemp(filepath.Dir(dst), ".tmp-*")
+	f, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	tmp := f.Name()
 	_, werr := f.Write(data)
 	cerr := f.Close()
 	if err := errors.Join(werr, cerr); err != nil {
 		os.Remove(tmp)
-		return err
+		return "", err
 	}
 	// The TTL counts from the write. Set it from c.now so tests with a
 	// fake clock see the same time on disk as in the index.
-	now := c.now()
 	if err := os.Chtimes(tmp, now, now); err != nil {
 		os.Remove(tmp)
-		return err
+		return "", err
 	}
-	if err := os.Rename(tmp, dst); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return tmp, nil
+}
+
+// addLocked adds an entry to the index with a new generation.
+func (c *Cache) addLocked(key string, size int64, mod time.Time) {
+	c.gen++
+	c.entries[key] = cacheEntry{size: size, mod: mod, gen: c.gen}
+	c.total += size
 }
 
 func (c *Cache) dropLocked(key string) {
@@ -267,10 +296,21 @@ func (c *Cache) dropLocked(key string) {
 	}
 }
 
-// evictLocked drops the oldest entries from the index until the total is
-// at the low-water mark, and returns their keys for removal from disk
-// outside the lock. It does nothing while the total is under the cap.
-func (c *Cache) evictLocked() []string {
+// removeLocked drops key from the index and removes its file, under the
+// same hold of the lock. A file that is already gone is not an error.
+func (c *Cache) removeLocked(key string) error {
+	c.dropLocked(key)
+	if err := os.Remove(c.path(key)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// evictLocked drops the oldest entries until the total is at the
+// low-water mark, removing each file before the lock is released. It does
+// nothing while the total is under the cap, and returns the removals that
+// failed.
+func (c *Cache) evictLocked() error {
 	if c.total <= c.maxBytes {
 		return nil
 	}
@@ -285,23 +325,16 @@ func (c *Cache) evictLocked() []string {
 		}
 		return keys[i] < keys[j]
 	})
-	var victims []string
+	var errs []error
 	for _, k := range keys {
 		if c.total <= c.lowWater {
 			break
 		}
-		c.dropLocked(k)
-		victims = append(victims, k)
-	}
-	return victims
-}
-
-func (c *Cache) remove(keys []string) {
-	for _, k := range keys {
-		if err := os.Remove(c.path(k)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			c.warn("image cache eviction failed", err)
+		if err := c.removeLocked(k); err != nil {
+			errs = append(errs, err)
 		}
 	}
+	return errors.Join(errs...)
 }
 
 func (c *Cache) warn(msg string, err error) {

@@ -3,6 +3,7 @@
 package health
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -22,25 +23,35 @@ func newTracker(t *testing.T) (*Tracker, *clock) {
 }
 
 // one records a page-1 search in which only this engine took part.
-func one(tr *Tracker, id string, o engine.Outcome) {
-	tr.Record(1, []Report{{Engine: id, Outcome: o, Took: 100 * time.Millisecond, Error: "error: " + string(o)}})
+func one(tr *Tracker, id string, o engine.Outcome) { oneStatus(tr, id, o, 0) }
+
+// oneStatus is one with the HTTP status of an HTTPError.
+func oneStatus(tr *Tracker, id string, o engine.Outcome, status int) {
+	tr.Record(1, []Report{{Engine: id, Outcome: o, StatusCode: status, Took: 100 * time.Millisecond, Error: "error: " + string(o)}})
 }
 
 func TestTableRows(t *testing.T) {
 	for _, tc := range []struct {
 		outcome      engine.Outcome
+		status       int
 		after        int
 		first, limit time.Duration
 	}{
-		{engine.Captcha, 1, 30 * time.Minute, 24 * time.Hour},
-		{engine.Blocked, 1, 5 * time.Minute, 6 * time.Hour},
-		{engine.RateLimited, 1, 5 * time.Minute, time.Hour},
-		{engine.Timeout, 3, 30 * time.Second, 5 * time.Minute},
-		{engine.HTTPError, 3, 30 * time.Second, 5 * time.Minute},
-		{engine.Failed, 3, 30 * time.Second, 5 * time.Minute},
-		{engine.ParseFailed, 3, 10 * time.Minute, time.Hour},
+		{engine.Captcha, 0, 1, 30 * time.Minute, 24 * time.Hour},
+		{engine.Blocked, 0, 1, 5 * time.Minute, 6 * time.Hour},
+		{engine.RateLimited, 0, 1, 5 * time.Minute, time.Hour},
+		{engine.Timeout, 0, 3, 30 * time.Second, 5 * time.Minute},
+		{engine.HTTPError, 503, 3, 30 * time.Second, 5 * time.Minute},
+		{engine.HTTPError, 500, 3, 30 * time.Second, 5 * time.Minute},
+		{engine.Failed, 0, 3, 30 * time.Second, 5 * time.Minute},
+		{engine.ParseFailed, 0, 3, 10 * time.Minute, time.Hour},
+		// Other 4xx: the engine changed or dislikes the request.
+		{engine.HTTPError, 400, 3, 10 * time.Minute, time.Hour},
+		{engine.HTTPError, 404, 3, 10 * time.Minute, time.Hour},
+		{engine.HTTPError, 410, 3, 10 * time.Minute, time.Hour},
 	} {
-		t.Run(string(tc.outcome), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s %d", tc.outcome, tc.status), func(t *testing.T) {
+			one := func(tr *Tracker, id string, o engine.Outcome) { oneStatus(tr, id, o, tc.status) }
 			tr, c := newTracker(t)
 			for i := 1; i < tc.after; i++ {
 				one(tr, "e", tc.outcome)
@@ -129,6 +140,21 @@ func TestIgnoredOutcomes(t *testing.T) {
 	}
 	if st := tr.Status("e"); st.State != Healthy || st.Searches != 0 {
 		t.Errorf("%+v", st)
+	}
+}
+
+func TestFourXXAndFiveXXCountApart(t *testing.T) {
+	tr, _ := newTracker(t)
+	// Two 404s and two 503s in turn: neither row reaches three.
+	for _, st := range []int{404, 503, 404, 503} {
+		oneStatus(tr, "e", engine.HTTPError, st)
+	}
+	if _, ok := tr.Suspended("e"); ok {
+		t.Fatal("suspended with two of each")
+	}
+	oneStatus(tr, "e", engine.HTTPError, 404)
+	if st := tr.Status("e"); st.State != Suspended || !st.Until.Equal(tr.Now().Add(10*time.Minute)) {
+		t.Errorf("a third 404: %+v, want the parse row's 10m", st)
 	}
 }
 

@@ -115,10 +115,12 @@ type HealthConfig struct {
 	Captcha     HealthRule `toml:"captcha"`
 	Blocked     HealthRule `toml:"blocked"`
 	RateLimited HealthRule `toml:"rate_limited"`
-	// Timeout covers timeouts, 5xx and other HTTP statuses, and
+	// Timeout covers timeouts, 5xx and other non-4xx HTTP statuses, and
 	// connection errors.
 	Timeout HealthRule `toml:"timeout"`
-	Parse   HealthRule `toml:"parse"`
+	// Parse covers pages not understood, and 4xx statuses other than
+	// 403 and 429.
+	Parse HealthRule `toml:"parse"`
 }
 
 // HealthRule is one row of the plan's health table.

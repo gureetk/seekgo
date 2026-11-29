@@ -4,8 +4,8 @@
 // since its last success, still asked) or suspended until a time.
 //
 // A captcha, a block or a rate-limit answer suspends an engine at once.
-// Timeouts, other HTTP or connection errors and pages not understood
-// suspend it only after a few in a row, so one slow reply or one odd
+// Timeouts, 5xx answers, connection errors, other 4xx answers and pages
+// not understood suspend it only after a few in a row, so one slow reply or one odd
 // query cannot take an engine out. Each kind of failure has its own Rule.
 // Suspensions back off exponentially, and one success resets them. A
 // search that found nothing is a success.
@@ -56,10 +56,13 @@ type Rules struct {
 	Captcha     Rule
 	Blocked     Rule
 	RateLimited Rule
-	// Timeout covers timeouts, 5xx and other HTTP statuses, and
+	// Timeout covers timeouts, 5xx and other non-4xx HTTP statuses, and
 	// connection errors.
 	Timeout Rule
-	Parse   Rule
+	// Parse covers pages not understood, and 4xx statuses other than
+	// 403 and 429: the engine changed or dislikes the request, so asking
+	// again soon does not help.
+	Parse Rule
 }
 
 // DefaultRules are the plan's starting values.
@@ -102,9 +105,10 @@ func (r Rules) rule(k kind) Rule {
 	return [numKinds]Rule{r.Captcha, r.Blocked, r.RateLimited, r.Timeout, r.Parse}[k]
 }
 
-// kindOf returns the kind of failure an outcome is. ok is false for a
-// success and for outcomes that count neither way.
-func kindOf(o engine.Outcome) (k kind, ok bool) {
+// kindOf returns the kind of failure an outcome is, with status the HTTP
+// status of an HTTPError. ok is false for a success and for outcomes that
+// count neither way.
+func kindOf(o engine.Outcome, status int) (k kind, ok bool) {
 	switch o {
 	case engine.Captcha:
 		return kindCaptcha, true
@@ -112,7 +116,12 @@ func kindOf(o engine.Outcome) (k kind, ok bool) {
 		return kindBlocked, true
 	case engine.RateLimited:
 		return kindRateLimited, true
-	case engine.Timeout, engine.HTTPError, engine.Failed:
+	case engine.HTTPError:
+		if status >= 400 && status < 500 {
+			return kindParse, true
+		}
+		return kindTimeout, true
+	case engine.Timeout, engine.Failed:
 		return kindTimeout, true
 	case engine.ParseFailed:
 		return kindParse, true
@@ -130,6 +139,9 @@ type Report struct {
 	// Error is the error's text, without the search text. Empty for a
 	// success.
 	Error string
+	// StatusCode is the HTTP status of an HTTPError, which picks its
+	// row: 4xx is a parse error, anything else a timeout. 0 otherwise.
+	StatusCode int
 	// SavedPage is the file name of the saved copy of a page not
 	// understood, or empty.
 	SavedPage string
@@ -207,7 +219,7 @@ func (t *Tracker) Record(page int, reports []Report) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, rep := range reports {
-		k, failed := kindOf(rep.Outcome)
+		k, failed := kindOf(rep.Outcome, rep.StatusCode)
 		if !failed && !success(rep.Outcome) {
 			continue
 		}

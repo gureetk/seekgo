@@ -153,6 +153,9 @@ func (s *Searcher) report(ctx context.Context, q engine.Query, r *Results) {
 		if run.Err != nil {
 			rep.Error = RedactError(run.Err, q.Text)
 		}
+		if se := (*engine.StatusError)(nil); errors.As(run.Err, &se) {
+			rep.StatusCode = se.StatusCode
+		}
 		var pe *engine.ParseError
 		if s.SavePage != nil && errors.As(run.Err, &pe) {
 			rep.SavedPage = s.SavePage(run.Engine, pe.Body)

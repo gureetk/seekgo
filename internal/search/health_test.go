@@ -141,3 +141,25 @@ func TestRedactError(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestSearcherSortsHTTPErrorsByStatus(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		status int
+		want   time.Duration
+	}{
+		{http.StatusNotFound, 10 * time.Minute},           // parse-error row
+		{http.StatusServiceUnavailable, 30 * time.Second}, // timeout row
+	} {
+		e := enginetest.New(t, "e", enginetest.Status(tc.status))
+		tr := health.New(health.DefaultRules(), func() time.Time { return now })
+		s := &Searcher{FanOut: fanOut(t, 2*time.Second), Health: tr}
+		for range 3 {
+			s.Search(context.Background(), []engine.Engine{e}, q)
+		}
+		until, ok := tr.Suspended("e")
+		if !ok || until.Sub(now) != tc.want {
+			t.Errorf("HTTP %d: suspended %v for %s, want %s", tc.status, ok, until.Sub(now), tc.want)
+		}
+	}
+}
