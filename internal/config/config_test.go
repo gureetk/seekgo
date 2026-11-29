@@ -350,3 +350,20 @@ func TestOutboundValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestAPISection(t *testing.T) {
+	if Defaults().API.Enabled {
+		t.Error("the JSON API is on by default")
+	}
+	cfg, err := parse([]byte("[api]\nenabled = true\n"), Defaults())
+	if err != nil || !cfg.API.Enabled {
+		t.Errorf("[api] enabled = true: %+v, %v", cfg.API, err)
+	}
+	cfg, _, err = Load("", func(k string) string { return map[string]string{"SEEKGO_API_ENABLED": "true"}[k] })
+	if err != nil || !cfg.API.Enabled {
+		t.Errorf("SEEKGO_API_ENABLED: %+v, %v", cfg.API, err)
+	}
+	if _, _, err := Load("", func(k string) string { return map[string]string{"SEEKGO_API_ENABLED": "maybe"}[k] }); err == nil {
+		t.Error("SEEKGO_API_ENABLED=maybe accepted")
+	}
+}

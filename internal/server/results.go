@@ -103,17 +103,40 @@ type pageNumber struct {
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	asJSON := r.URL.Query().Get("format") == "json"
+	// fail answers a bad request as JSON or as the 400 page.
+	fail := func(code int, msg string) {
+		if asJSON {
+			s.jsonError(w, code, msg)
+			return
+		}
+		s.errorPage(w, code, "", msg, "")
+	}
 	if err := r.ParseForm(); err != nil {
-		s.errorPage(w, http.StatusBadRequest, "", s.msg("errors.bad_request"), "")
+		fail(http.StatusBadRequest, s.msg("errors.bad_request"))
+		return
+	}
+	switch r.Form.Get("format") {
+	case "", "html":
+		asJSON = false
+	case "json":
+		asJSON = true
+		if !s.cfg.API.Enabled {
+			fail(http.StatusForbidden, s.msg("errors.api_disabled"))
+			return
+		}
+	default:
+		asJSON = false
+		fail(http.StatusBadRequest, s.msg("errors.bad_format"))
 		return
 	}
 	text := normalizeQuery(r.Form.Get("q"))
 	if text == "" {
-		s.errorPage(w, http.StatusBadRequest, "", s.msg("errors.empty_query"), "")
+		fail(http.StatusBadRequest, s.msg("errors.empty_query"))
 		return
 	}
 	if utf8.RuneCountInString(text) > maxQueryLen {
-		s.errorPage(w, http.StatusBadRequest, "", s.msg("errors.query_too_long", maxQueryLen), "")
+		fail(http.StatusBadRequest, s.msg("errors.query_too_long", maxQueryLen))
 		return
 	}
 	q := engine.Query{
@@ -121,6 +144,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		Category:   engine.Web,
 		Page:       parsePage(r.Form.Get("pageno")),
 		SafeSearch: engine.SafeModerate,
+	}
+	if asJSON {
+		s.searchJSON(w, r, q)
+		return
 	}
 
 	res, err := s.webSearch(r.Context(), q)

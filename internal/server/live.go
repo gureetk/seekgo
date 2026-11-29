@@ -148,31 +148,48 @@ func (e *errNoAnswer) Error() string {
 	return "no answer from " + strings.Join(e.names, ", ")
 }
 
-// liveSearch is the /search web search: the enabled engines through the
-// search core.
-func (s *Server) liveSearch(ctx context.Context, q engine.Query) (webPage, error) {
+// runSearch asks the enabled engines that serve q's category, through
+// the search core, and returns the engines it asked. An *errNoAnswer with
+// no names means that no engine is enabled. Any other error means ctx
+// ended first.
+func (s *Server) runSearch(ctx context.Context, q engine.Query) (*search.Results, []engine.Engine, error) {
 	engines := s.engines.registry.Select(q.CategoryOrWeb(), s.engines.order)
 	if len(engines) == 0 {
-		return webPage{}, &errNoAnswer{}
+		return nil, nil, &errNoAnswer{}
 	}
 	start := time.Now()
 	res, shared, err := s.searcher.Search(ctx, engines, q)
 	if err != nil {
-		return webPage{}, err
+		return nil, nil, err
 	}
 	s.logSearch(q, res, shared, time.Since(start))
+	return res, engines, nil
+}
 
-	page := webPage{Last: q.PageNumber()}
+// everyEngineFailed reports a search in which at least one engine was
+// asked and none of those answered. Engines skipped for the page or the
+// category were not asked.
+func everyEngineFailed(res *search.Results) bool {
 	asked := 0
 	for _, run := range res.Engines {
 		if run.Outcome != engine.Skipped {
 			asked++
 		}
 	}
+	return asked > 0 && len(res.Unresponsive) == asked
+}
+
+// liveSearch is the /search web search for the results page.
+func (s *Server) liveSearch(ctx context.Context, q engine.Query) (webPage, error) {
+	res, engines, err := s.runSearch(ctx, q)
+	if err != nil {
+		return webPage{}, err
+	}
+	page := webPage{Last: q.PageNumber()}
 	for _, u := range res.Unresponsive {
 		page.Unresponsive = append(page.Unresponsive, s.engineName(u.Engine))
 	}
-	if asked > 0 && len(res.Unresponsive) == asked {
+	if everyEngineFailed(res) {
 		return webPage{}, &errNoAnswer{names: page.Unresponsive}
 	}
 	for _, r := range res.Results {

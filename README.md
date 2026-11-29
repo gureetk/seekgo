@@ -133,6 +133,7 @@ Environment variables override the file, and `-listen` overrides both:
 | `SEEKGO_OUTBOUND_CLIENT` | `outbound.client` |
 | `SEEKGO_OUTBOUND_PROXY` | `outbound.proxy` |
 | `SEEKGO_IMGPROXY_CACHE_DIR` | `imgproxy.cache_dir` |
+| `SEEKGO_API_ENABLED` | `api.enabled` |
 
 Proxied thumbnails are cached on disk in the `img` subdirectory of
 `imgproxy.cache_dir` (default `/var/cache/seekgo`) for 7 days, up to 200 MB,
@@ -158,6 +159,25 @@ carry, and SOCKS5 UDP is not supported.
 Search text is not logged unless `server.log_queries = true`; engine
 errors are logged with it cut out. Note that a reverse proxy in front of Seekgo
 logs GET query strings by default.
+
+## JSON API
+
+With `[api] enabled = true` in the config (or `SEEKGO_API_ENABLED=true`),
+`/search?q=…&format=json` answers in JSON shaped like SearXNG's:
+`query`, `number_of_results`, `results` (each with `url`, `title`,
+`content`, `engine`, `engines`, `positions`, `score` and `category`),
+`infoboxes`, `suggestions`, and `unresponsive_engines` as
+`[engine, reason]` pairs. `pageno` picks the page. With the API off,
+`format=json` answers 403, as SearXNG does. A search in which every
+engine failed is still a 200, with the engines in `unresponsive_engines`.
+
+To check a running server, `scripts/smoke.sh` asks for one search and
+prints the result count and any unresponsive engines. It needs `curl`
+and `jq` or `python3`, and exits 0 when there are results:
+
+```sh
+scripts/smoke.sh http://127.0.0.1:8087 "rust programming"
+```
 
 ## Licence
 

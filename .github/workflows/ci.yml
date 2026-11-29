@@ -182,14 +182,16 @@ jobs:
       - uses: actions/checkout@v7
       - name: Syntax
         run: |
-          for f in deploy/*.sh deploy/seekgo.initd .github/scripts/*.sh; do
+          for f in deploy/*.sh deploy/seekgo.initd .github/scripts/*.sh scripts/*.sh; do
             sh -n "$f"
           done
       - name: shellcheck
         run: |
           shellcheck --version | head -n 2
-          shellcheck -s sh deploy/*.sh .github/scripts/*.sh
+          shellcheck -s sh deploy/*.sh .github/scripts/*.sh scripts/*.sh
           shellcheck -s sh -e SC2034 deploy/seekgo.initd
+      - name: scripts/smoke.sh against a local stub (no live engine)
+        run: sh .github/scripts/smoke-script-test.sh
       - name: install.sh matches deploy/
         run: sh deploy/check-install-sync.sh
       - name: scripts/ref_probe.py compiles

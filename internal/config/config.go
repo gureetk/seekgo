@@ -46,6 +46,7 @@ type Config struct {
 	Outbound OutboundConfig          `toml:"outbound"`
 	Engines  map[string]EngineConfig `toml:"engines"`
 	Imgproxy ImgproxyConfig          `toml:"imgproxy"`
+	API      APIConfig               `toml:"api"`
 }
 
 // ServerConfig is the [server] section.
@@ -95,6 +96,13 @@ type ImgproxyConfig struct {
 	CacheDir string `toml:"cache_dir"`
 }
 
+// APIConfig is the [api] section.
+type APIConfig struct {
+	// Enabled turns on format=json on /search. Off, it answers 403, as
+	// SearXNG does until its JSON format is enabled.
+	Enabled bool `toml:"enabled"`
+}
+
 // engineFile is an [engines.<name>] section as written in the file. Nil
 // fields were not set and keep the engine's default.
 type engineFile struct {
@@ -112,6 +120,7 @@ type fileConfig struct {
 	Outbound OutboundConfig        `toml:"outbound"`
 	Engines  map[string]engineFile `toml:"engines"`
 	Imgproxy ImgproxyConfig        `toml:"imgproxy"`
+	API      APIConfig             `toml:"api"`
 }
 
 // Defaults returns the built-in configuration, which matches the plan's
@@ -212,6 +221,7 @@ func parse(data []byte, base *Config) (*Config, error) {
 		Search:   base.Search,
 		Outbound: base.Outbound,
 		Imgproxy: base.Imgproxy,
+		API:      base.API,
 	}
 	md, err := toml.Decode(string(data), &fc)
 	if err != nil {
@@ -230,6 +240,7 @@ func parse(data []byte, base *Config) (*Config, error) {
 		Search:   fc.Search,
 		Outbound: fc.Outbound,
 		Imgproxy: fc.Imgproxy,
+		API:      fc.API,
 		Engines:  make(map[string]EngineConfig, len(base.Engines)),
 	}
 	for name, e := range base.Engines {
@@ -299,6 +310,11 @@ var EnvOverrides = []EnvOverride{
 	{"SEEKGO_OUTBOUND_PROXY", "outbound.proxy", func(c *Config, v string) error {
 		c.Outbound.Proxy = v
 		return nil
+	}},
+	{"SEEKGO_API_ENABLED", "api.enabled", func(c *Config, v string) error {
+		b, err := strconv.ParseBool(v)
+		c.API.Enabled = b
+		return err
 	}},
 	{"SEEKGO_IMGPROXY_CACHE_DIR", "imgproxy.cache_dir", func(c *Config, v string) error {
 		c.Imgproxy.CacheDir = v
