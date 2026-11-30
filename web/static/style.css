@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Look B from the design canvas: monospace with a coral accent, light and
-   dark sharing one layout. The colours live in variables; the system's
+   dark sharing one layout. The colours live in variables. A theme chosen
+   in Preferences sets data-theme on <html>; without one, the system's
    setting picks the set through prefers-color-scheme. */
 
 :root {
@@ -28,8 +29,34 @@
   --hover-bg: #ebe6dd;
 }
 
+:root[data-theme=light] { color-scheme: light; }
+
+:root[data-theme=dark] {
+  color-scheme: dark;
+  /* Dark mono */
+  --bg: #242424;
+  --text: #cfc7bd;
+  --logo: #d8cbbf;
+  --muted: #9b948b;
+  --strong: #e8e1d8;
+  --field-bg: #2b2b2b;
+  --field-border: #77726b;
+  --accent: #f0806a;
+  --on-accent: #1b1b1b;
+  --accent-hover: brightness(1.08);
+  --focus: #f0806a;
+  --rule: #3a3a3a;
+  --box-rule: #3d3d3d;
+  --title: #ece5db;
+  --snippet: #a8a199;
+  --tab: #f0806a;
+  --link-accent: #f0806a;
+  --hover-bg: #2f2f2f;
+}
+
+/* With no theme chosen in Preferences, the system's setting picks. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     /* Dark mono */
     --bg: #242424;
     --text: #cfc7bd;
@@ -203,11 +230,24 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
   border-bottom: 1px solid var(--rule);
   font-size: 13px;
 }
-.tabs a {
+/* With the POST preference the tabs and page numbers are small forms
+   whose buttons look like the links. */
+.tabs form, .pages form { display: contents; }
+.tabs button, .pages button {
+  margin: 0;
+  background: none;
+  font-family: inherit;
+  font-size: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+.tabs a, .tabs button {
   padding: 13px 4px 10px;
   color: var(--muted);
+  border: 0;
   border-bottom: 2px solid transparent;
 }
+.tabs button[aria-current=page],
 .tabs a[aria-current=page] {
   color: var(--strong);
   font-weight: 700;
@@ -260,7 +300,7 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
 .error { margin: 0 0 12px; font-size: 18px; font-weight: 500; color: var(--title); }
 
 .pages { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 14px; }
-.pages a {
+.pages a, .pages button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -270,13 +310,14 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
   border: 1px solid transparent;
   border-radius: 2px;
 }
-.pages a:hover { background: var(--hover-bg); text-decoration: none; }
+.pages a:hover, .pages button:hover { background: var(--hover-bg); text-decoration: none; }
+.pages button[aria-current=page],
 .pages a[aria-current=page] {
   border-color: var(--field-border);
   color: var(--strong);
   font-weight: 700;
 }
-.pages a.step { padding: 0 12px; }
+.pages a.step, .pages button.step { padding: 0 12px; }
 
 .infobox {
   flex: 1 1 300px;
@@ -429,4 +470,62 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
   .wrap, .images { padding: 20px 16px 40px; }
   .engine dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .engine dd { margin-bottom: 8px; }
+}
+
+/* Preferences, look B: one column of sections, the engines as a table.
+   Order and weight come from the server's config and are shown, not
+   edited. */
+.prefs-page { max-width: 760px; margin: 0 auto; padding: 32px 28px 64px; box-sizing: border-box; }
+.prefs-page h1 { margin: 0 0 32px; font-size: 28px; font-weight: 700; letter-spacing: -0.02em; color: var(--strong); }
+.prefs-page section { margin-bottom: 40px; display: flex; flex-direction: column; gap: 24px; }
+.prefs-page h2 { margin: 0; font-size: 16px; font-weight: 700; color: var(--strong); }
+.prefs-page .lead { margin: -20px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.prefs-page .table { overflow-x: auto; border-bottom: 1px solid var(--rule); }
+.prefs-page table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.prefs-page thead tr { text-align: left; font-size: 12px; color: var(--muted); }
+.prefs-page thead th { padding: 8px 12px; font-weight: 400; }
+.prefs-page tbody tr { border-top: 1px solid var(--rule); }
+.prefs-page tbody th { padding: 10px 12px 10px 0; text-align: left; font-weight: 700; color: var(--strong); }
+.prefs-page td { padding: 10px 12px; font-size: 13px; color: var(--muted); }
+.prefs-page th:first-child { padding-left: 0; }
+.prefs-page th:last-child, .prefs-page td:last-child { padding-right: 0; }
+.prefs-page .value { color: var(--strong); font-size: 14px; }
+.prefs-page fieldset { border: 0; margin: 0; padding: 0; }
+.prefs-page legend { padding: 0; margin-bottom: 4px; font-size: 14px; font-weight: 700; color: var(--strong); }
+.prefs-page .choices { display: flex; flex-wrap: wrap; gap: 0 24px; font-size: 14px; }
+.prefs-page .choices label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.prefs-page input[type=radio] { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.prefs-page input[type=checkbox] { margin: 0; width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+.prefs-page .check { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; font-size: 14px; line-height: 1.5; }
+.prefs-page .check strong, .prefs-page .label { font-weight: 700; color: var(--strong); }
+.prefs-page .note { display: block; font-size: 13px; color: var(--muted); }
+.prefs-page .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
+.prefs-page .save {
+  height: 44px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.prefs-page .save:hover { filter: var(--accent-hover); }
+.prefs-page .reset {
+  margin: 0;
+  padding: 12px 4px;
+  border: 0;
+  background: none;
+  color: var(--link-accent);
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.prefs-page .reset:hover { text-decoration: underline; }
+@media (max-width: 640px) {
+  .prefs-page { padding: 24px 16px 48px; }
 }

@@ -1,14 +1,13 @@
 {{/* SPDX-License-Identifier: AGPL-3.0-or-later */ -}}
 {{/* Image results, look B. Every link here has passed safeURL, and
-every thumbnail is a signed /img path: the page names no image host. */ -}}
-{{template "head" (t "results.title" .Query)}}
+every thumbnail is a signed /img path: the page names no image host.
+With the image proxy off in Preferences (.Direct), the thumbnails are
+the engines' own https addresses instead. */ -}}
+{{template "head" (head (t "results.title" .Query) .Chrome)}}
 <body class="serp">
 {{template "skip"}}
-{{template "bar-images" .Query}}
-<nav class="tabs" aria-label="{{t "results.tabs_label"}}">
-<a href="/search?q={{.Query}}">{{t "results.tab_all"}}</a>
-<a href="/search?q={{.Query}}&amp;categories=images" aria-current="page">{{t "results.tab_images"}}</a>
-</nav>
+{{template "bar-images" (bar .Query .Chrome)}}
+{{template "tabs" (nav .Query true .Pages .Chrome)}}
 <main id="main" class="images">
 {{- with .Notice}}
 <p class="notice" role="status">{{.}} <a href="/engines">{{t "results.engine_status"}}</a></p>
@@ -20,7 +19,7 @@ every thumbnail is a signed /img path: the page names no image host. */ -}}
 <ul class="grid" aria-label="{{t "results.images_label"}}">
 {{- range .Images}}
 <li><a class="tile" href="{{.URL}}" rel="noreferrer noopener">
-<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy">
+<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy"{{if $.Direct}} referrerpolicy="no-referrer"{{end}}>
 <span class="title">{{.Title}}</span>
 <span class="host">{{.Host}}</span>
 </a></li>
@@ -29,19 +28,7 @@ every thumbnail is a signed /img path: the page names no image host. */ -}}
 {{- else}}
 <p class="none">{{t "results.none" .Query}}</p>
 {{- end}}
-{{- with .Pages}}{{if or .Prev .Next}}
-<nav class="pages" aria-label="{{t "results.pages_label"}}">
-{{- if .Prev}}
-<a class="step" href="/search?q={{$.Query}}&amp;categories=images&amp;pageno={{.Prev}}" rel="prev">{{t "results.prev"}}</a>
-{{- end}}
-{{- range .Numbers}}
-<a href="/search?q={{$.Query}}&amp;categories=images&amp;pageno={{.N}}"{{if .Current}} aria-current="page"{{end}}>{{.N}}</a>
-{{- end}}
-{{- if .Next}}
-<a class="step" href="/search?q={{$.Query}}&amp;categories=images&amp;pageno={{.Next}}" rel="next">{{t "results.next"}}</a>
-{{- end}}
-</nav>
-{{- end}}{{end}}
+{{- template "pager" (nav .Query true .Pages .Chrome)}}
 </main>
 </body>
 </html>

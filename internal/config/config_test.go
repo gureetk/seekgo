@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BurntSushi/toml"
 )
 
 // sample is the plan's sample config, unchanged.
@@ -519,4 +521,54 @@ func TestLimits(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Errorf("burst 0 with the rate off: %v", err)
 	}
+}
+
+// configKeys lists every key of a config struct as a dotted path, from
+// its toml tags. A map of engines has a table for each known engine.
+func configKeys(t reflect.Type, prefix string) []string {
+	var out []string
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("toml"), ",")
+		if name == "" || name == "-" {
+			continue
+		}
+		path := name
+		if prefix != "" {
+			path = prefix + "." + name
+		}
+		switch ft := f.Type; {
+		case ft.Kind() == reflect.Struct && ft != reflect.TypeOf(Duration(0)):
+			out = append(out, configKeys(ft, path)...)
+		case ft.Kind() == reflect.Map:
+			for _, e := range KnownEngines {
+				out = append(out, configKeys(ft.Elem(), path+"."+e)...)
+			}
+		default:
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+// TestDeployConfigListsEveryKey walks the config struct and fails when a
+// key is missing from deploy/config.toml, so the sample shows every
+// setting there is.
+func TestDeployConfigListsEveryKey(t *testing.T) {
+	var v map[string]any
+	md, err := toml.DecodeFile("../../deploy/config.toml", &v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := configKeys(reflect.TypeOf(Config{}), "")
+	if len(keys) < 40 {
+		t.Fatalf("only %d keys found: %v", len(keys), keys)
+	}
+	for _, k := range keys {
+		if !md.IsDefined(strings.Split(k, ".")...) {
+			t.Errorf("deploy/config.toml lacks %s", k)
+		}
+	}
+	// A key in the file that the struct lacks fails Load, and a value
+	// other than the default fails TestDeployConfigIsValid.
 }

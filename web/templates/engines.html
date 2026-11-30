@@ -1,9 +1,9 @@
 {{/* SPDX-License-Identifier: AGPL-3.0-or-later */ -}}
 {{/* /engines, look B: each enabled engine's health, with Retry now for a suspended one. */ -}}
-{{template "head" (t "engines.title")}}
+{{template "head" (head (t "engines.title") .Chrome)}}
 <body class="serp">
 {{template "skip"}}
-{{template "bar" ""}}
+{{template "bar" (bar "" .Chrome)}}
 <div class="wrap">
 <main id="main" class="list">
 <h1 class="page-title">{{t "engines.heading"}}</h1>

@@ -15,8 +15,11 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte("ok\n"))
 }
 
+// homeView is what home.html renders.
+type homeView struct{ Chrome chrome }
+
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "home.html", nil)
+	s.render(w, "home.html", homeView{Chrome: s.chromeFor(r)})
 }
 
 // render executes a template into a buffer first, so a template error

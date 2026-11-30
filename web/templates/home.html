@@ -1,6 +1,6 @@
 {{/* SPDX-License-Identifier: AGPL-3.0-or-later */ -}}
 {{/* Home, look B. */ -}}
-{{template "head" (t "site.name")}}
+{{template "head" (head (t "site.name") .Chrome)}}
 <body class="home">
 {{template "skip"}}
 <header class="top">
@@ -8,7 +8,7 @@
 </header>
 <main id="main">
 <h1 class="logo">{{t "site.name"}}</h1>
-<form class="search" action="/search" method="get" role="search">
+<form class="search" action="/search" method="{{if .Chrome.Post}}post{{else}}get{{end}}" role="search">
 <input type="search" id="q" name="q" aria-label="{{t "home.search_label"}}" placeholder="{{t "home.placeholder"}}" maxlength="500" autocomplete="off" autofocus>
 <button type="submit">{{t "home.submit"}}</button>
 </form>

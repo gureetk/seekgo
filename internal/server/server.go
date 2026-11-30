@@ -145,6 +145,9 @@ func parseTemplates(cat *i18n.Catalog) (*template.Template, error) {
 		"t":    cat.T,
 		"lang": cat.Lang,
 	}
+	for name, f := range frameFuncs {
+		funcs[name] = f
+	}
 	return template.New("").Funcs(funcs).ParseFS(web.FS, "templates/*.html")
 }
 

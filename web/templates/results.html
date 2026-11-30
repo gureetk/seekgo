@@ -1,13 +1,10 @@
 {{/* SPDX-License-Identifier: AGPL-3.0-or-later */ -}}
 {{/* Web results, look B. Every URL here has passed safeURL. */ -}}
-{{template "head" (t "results.title" .Query)}}
+{{template "head" (head (t "results.title" .Query) .Chrome)}}
 <body class="serp">
 {{template "skip"}}
-{{template "bar" .Query}}
-<nav class="tabs" aria-label="{{t "results.tabs_label"}}">
-<a href="/search?q={{.Query}}" aria-current="page">{{t "results.tab_all"}}</a>
-<a href="/search?q={{.Query}}&amp;categories=images">{{t "results.tab_images"}}</a>
-</nav>
+{{template "bar" (bar .Query .Chrome)}}
+{{template "tabs" (nav .Query false .Pages .Chrome)}}
 <div class="wrap">
 <main id="main" class="list">
 {{- with .Notice}}
@@ -24,19 +21,7 @@
 {{- else}}
 <p class="none">{{t "results.none" .Query}}</p>
 {{- end}}
-{{- with .Pages}}{{if or .Prev .Next}}
-<nav class="pages" aria-label="{{t "results.pages_label"}}">
-{{- if .Prev}}
-<a class="step" href="/search?q={{$.Query}}&amp;pageno={{.Prev}}" rel="prev">{{t "results.prev"}}</a>
-{{- end}}
-{{- range .Numbers}}
-<a href="/search?q={{$.Query}}&amp;pageno={{.N}}"{{if .Current}} aria-current="page"{{end}}>{{.N}}</a>
-{{- end}}
-{{- if .Next}}
-<a class="step" href="/search?q={{$.Query}}&amp;pageno={{.Next}}" rel="next">{{t "results.next"}}</a>
-{{- end}}
-</nav>
-{{- end}}{{end}}
+{{- template "pager" (nav .Query false .Pages .Chrome)}}
 </main>
 {{- with .Infobox}}
 {{- $box := .}}
@@ -44,7 +29,7 @@
 <h2>{{.Title}}</h2>
 <div class="infobox-body">
 {{- with .Image}}
-<img src="{{.}}" alt="" loading="lazy">
+<img src="{{.}}" alt="" loading="lazy"{{if $box.Direct}} referrerpolicy="no-referrer"{{end}}>
 {{- end}}
 {{- with .Summary}}
 <p{{if $box.Answer}} class="answer"{{end}}>{{.}}</p>

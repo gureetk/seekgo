@@ -312,7 +312,7 @@ func (s *Server) searchSlot(ctx context.Context, ids []string, q engine.Query) (
 // image result's thumbnail is signed for the image proxy here; one the
 // proxy would not fetch is left without, and the page drops it.
 func (s *Server) liveSearch(ctx context.Context, q engine.Query, opts searchOptions) (webPage, error) {
-	wait := s.startInfobox(ctx, q)
+	wait := s.startInfobox(ctx, q, opts)
 	run, err := s.runSearch(ctx, q, opts)
 	if err != nil {
 		return webPage{}, err
@@ -328,7 +328,9 @@ func (s *Server) liveSearch(ctx context.Context, q engine.Query, opts searchOpti
 	for _, r := range run.res.Results {
 		wr := webResult{URL: r.URL, Title: r.Title, Content: r.Snippet}
 		if q.IsImages() {
-			if signed, err := s.img.Sign(r.ThumbnailURL); err == nil {
+			if opts.directImages {
+				wr.Thumbnail = r.ThumbnailURL
+			} else if signed, err := s.img.Sign(r.ThumbnailURL); err == nil {
 				wr.Thumbnail = signed
 			}
 		}
