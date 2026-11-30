@@ -412,16 +412,26 @@ func isTokenName(name string) bool {
 // fieldRe finds a field name in JavaScript or JSON: right after {, ",",
 // ; or (, optionally quoted (also with escaped quotes, as in JSON inside a
 // string), then : or =. A name anywhere else, such as the last word of a
-// quoted phrase, is not a field.
-var fieldRe = regexp.MustCompile(`[{,;(]\s*(?:\\?["'])?([A-Za-z_$][A-Za-z0-9_$-]*)(?:\\?["'])?\s*[:=]\s*`)
+// quoted phrase, is not a field. Its groups are the quote before the name,
+// the name and the quote after it; eachField wants the two quotes to pair.
+var fieldRe = regexp.MustCompile(`[{,;(]\s*(\\?["'])?([A-Za-z_$][A-Za-z0-9_$-]*)(\\?["'])?\s*[:=]\s*`)
 
 // eachField calls fn with the value span of every field whose name match
 // accepts. A value counts only when it is a quoted string or a bare
 // number: a bare word such as t.cid is code, and objects, arrays and empty
 // values are skipped too.
+//
+// The quotes round a name must pair: the same quote on both sides, or none.
+// A name with a quote before it and none after, as in ("IG="+u+"&x"), stands
+// inside a string, where the = is text: what follows is the quote that ends
+// that string, and reading a value from it would take the code between two
+// strings for one.
 func eachField(s string, match func(string) bool, fn func(name string, v span)) {
 	for _, m := range fieldRe.FindAllStringSubmatchIndex(s, -1) {
-		name := s[m[2]:m[3]]
+		if group(s, m, 1) != group(s, m, 3) {
+			continue
+		}
+		name := group(s, m, 2)
 		if !match(name) {
 			continue
 		}
@@ -429,6 +439,15 @@ func eachField(s string, match func(string) bool, fn func(name string, v span)) 
 			fn(name, v)
 		}
 	}
+}
+
+// group returns the text of group g of the match m in s, or "" when the
+// group took no part in the match.
+func group(s string, m []int, g int) string {
+	if m[2*g] < 0 {
+		return ""
+	}
+	return s[m[2*g]:m[2*g+1]]
 }
 
 // valueAt reads a scalar value starting at i: a quoted string (its

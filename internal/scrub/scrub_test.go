@@ -189,6 +189,36 @@ x={\"sig\":\"ABCDEF0123456789XYZ\"};(urlCloakNonce:"n0nceN0nce123")</script>
 	mustContain(t, out[2], `{"parameters":{"algorithm":"PBKDF2/SHA-256","salt":"0a0a0a0a0a0a00000000a0a0a0a0a0a0","nonce":"a0a0a0a0a0a00000","keyPrefix":"00aa","cost":5000}}`)
 }
 
+// A name with a quote before it and none after stands inside a string: the
+// = is text there, and what follows is code, not the field's value (the
+// false match after "IG="+u). The names whose quotes pair are fields as
+// before.
+func TestFieldNameQuotesPair(t *testing.T) {
+	code := `<script>var u=_G.IG;a.src=("IG="+u.substring(0,31)+"&CID=1");` +
+		`b.src=('sid='+t.sessionToken()+'&v=2');c=u.substring(0,31)+1;</script>`
+	fields := `<script>a={"IG":"7A3F0E9B1C2D4E5F8A9B"};b={IG:"1B3F0E9B1C2D4E5F8A9C"};` +
+		`c={\"IG\":\"2C3F0E9B1C2D4E5F8A9D\"};IG="3D3F0E9B1C2D4E5F8A9E";d={'IG':'4E3F0E9B1C2D4E5F8A9F'}</script>`
+	out := run(t, Options{}, nil,
+		Page{Name: "code", Body: []byte(code)},
+		Page{Name: "fields", Body: []byte(fields)},
+	)
+	if out[0] != code {
+		t.Errorf("script code changed:\n got %s\nwant %s", out[0], code)
+	}
+	mustContain(t, out[1], `{"IG":"0A0A0A0A0A0A0A0A0A0A"}`, `{IG:"0A0A0A0A0A0A0A0A0A0A"}`,
+		`{\"IG\":\"0A0A0A0A0A0A0A0A0A0A\"}`, `IG="0A0A0A0A0A0A0A0A0A0A"`, `{'IG':'0A0A0A0A0A0A0A0A0A0A'}`)
+	// A name with a quote on one side only is no field, whichever side.
+	for _, in := range []string{
+		`x=("IG=7A3F0E9B1C2D4E5F8A9B");`, `x={IG":"7A3F0E9B1C2D4E5F8A9B"};`, `x={"IG':"7A3F0E9B1C2D4E5F8A9B"};`,
+	} {
+		n := 0
+		eachField(in, isTokenName, func(string, span) { n++ })
+		if n != 0 {
+			t.Errorf("eachField(%s) found %d fields, want none", in, n)
+		}
+	}
+}
+
 func TestPlaces(t *testing.T) {
 	brave := `const data = [null,{type:"data",data:{body:{response:{location:{postal_code:"SW1A 1AA",city:"Westminster",state:"England",header_country:"GB",user_location_label:"Westminster, England"}}}}}];`
 	bing := `<div id="g_EfLoc" data-lat="51.4995" data-lon="-0.1248" data-disp="München, Bayern" class="x"></div>
