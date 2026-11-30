@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/gureetk/seekgo/internal/netx"
+	"github.com/gureetk/seekgo/internal/scrub"
 )
 
 func TestTargets(t *testing.T) {
@@ -157,9 +159,10 @@ func newTestConfig(t *testing.T) (*config, *clients, *bytes.Buffer) {
 }
 
 func TestCaptureWritesRawAndScrubbed(t *testing.T) {
-	cfg, cl, _ := newTestConfig(t)
+	cfg, cl, errOut := newTestConfig(t)
 	cl.made[plainMode] = fakeClient{
-		body:    `<li class="b_algo">Your IP 81.2.69.160 <a href="/search?q=x&cvid=0123456789ABCDEF0123">x</a> MUIDVALUE0123456789</li>`,
+		body: `<li class="b_algo">Your IP 81.2.69.160 <a href="/search?q=x&cvid=0123456789ABCDEF0123">x</a> MUIDVALUE0123456789</li>` +
+			`<img data-x="q8ZtR2vLm5XwB7nKp3YcH9sJd4FgT6aE1uQoW0iV">`,
 		cookies: []*http.Cookie{{Name: "MUID", Value: "MUIDVALUE0123456789"}},
 	}
 	if err := capture(context.Background(), cfg, cl); err != nil {
@@ -186,6 +189,25 @@ func TestCaptureWritesRawAndScrubbed(t *testing.T) {
 	}
 	if names, _ := os.ReadDir(filepath.Join(cfg.out, "scrubbed")); len(names) != 3 {
 		t.Errorf("want 3 scrubbed bing files, got %d", len(names))
+	}
+	// The long random value is listed for each page, and the page is
+	// still written.
+	if n := strings.Count(errOut.String(), "long random values left: 1 (1x data-x)"); n != 3 {
+		t.Errorf("listed %d times, want 3:\n%s", n, errOut.String())
+	}
+}
+
+func TestOpaqueReport(t *testing.T) {
+	if got := opaqueReport(nil); got != "long random values left: none" {
+		t.Errorf("none: %q", got)
+	}
+	var kinds []scrub.OpaqueKind
+	for i := range maxOpaqueKinds + 2 {
+		kinds = append(kinds, scrub.OpaqueKind{Name: fmt.Sprintf("k%d", i), Count: 2})
+	}
+	got := opaqueReport(kinds)
+	if !strings.HasPrefix(got, "long random values left: 28 (2x k0, 2x k1,") || !strings.Contains(got, "2x k11, and 2 more kinds)") {
+		t.Errorf("got %q", got)
 	}
 }
 

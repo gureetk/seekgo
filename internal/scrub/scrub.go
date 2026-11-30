@@ -3,22 +3,24 @@
 // Package scrub removes what identifies the capturing host from fixture
 // bodies: IP addresses, cookie values, session tokens and places. It
 // follows the scrub rules of the M3 brief (the director's capture tool,
-// version 0.4) and the additions of the M4 brief (version 0.6).
+// version 0.4), the additions of the M4 brief (version 0.6) and those of
+// the M8 brief (version 0.7).
 //
 // Use it in two passes over all the pages of one run: Learn every page
 // (and AddCookieValues for every Set-Cookie value seen), then Scrub each.
 // Scrub checks its result again and returns an error, and no body, if an
 // IP address, a cookie value or a token value is still there.
 //
-// A replacement keeps the length and the character classes of what it
-// replaces (see Mask), so parsers see the same shape. IP addresses are the
-// exception: they become 203.0.113.1 and 2001:db8::1. So are the place
-// rules that write fixed values: Anytown, US, a country code of US and a
-// market of en-US.
+// A token replacement keeps the length and the character classes of what
+// it replaces (see Mask), so parsers see the same shape. IP addresses are
+// the exception: they become 203.0.113.1 and 2001:db8::1. So are places,
+// which get fixed values (see places.go), because a mask would keep the
+// shape of a city name or a postal code.
 //
 // A value that equals its own mask, such as an all-zero id or a value
-// from a page that was scrubbed before, is not a secret: Learn and Check
-// skip it, so scrubbing a scrubbed page is allowed and changes nothing.
+// from a page that was scrubbed before, is not a secret, and the fixed
+// values are never learned as places: Learn and Check skip them, so
+// scrubbing a scrubbed page is allowed and changes nothing.
 package scrub
 
 import (
@@ -152,41 +154,33 @@ func (s *Scrubber) Learn(p Page) {
 				s.tokens[v] = true
 			}
 		}
-		eachField(body, isTokenName, func(_ string, v span) {
-			addToken(v.text(body), minTokenGlobal)
-		})
+		long := func(v span) { addToken(v.text(body), minTokenGlobal) }
+		eachField(body, isTokenName, func(_ string, v span) { long(v) })
 		eachURLParam(body, func(name string, v span) {
 			if isTokenName(name) {
-				addToken(v.text(body), minTokenGlobal)
+				long(v)
 			}
 		})
 		eachInputValue(body, func(v span) {
 			addToken(v.text(body), 1)
 		})
-		eachChallengeValue(body, func(v span) {
-			addToken(v.text(body), minTokenGlobal)
-		})
+		eachChallengeValue(body, long)
+		eachClickP(body, long)
+		eachGoToken(body, long)
 	}
 	eachField(body, isPlaceField, func(name string, v span) {
-		val := v.text(body)
-		switch name {
-		case "header_country", "Region", "RevIpCC":
-			if len(val) == 2 {
-				s.addCountry(val)
-			}
-		default:
-			s.addPlace(val)
-		}
+		s.learnPlaceField(name, v.text(body))
 	})
 	eachEfLocAttr(body, func(name string, v span) {
 		if name == "data-disp" {
-			s.addPlace(v.text(body))
+			s.addLabel(v.text(body))
 		}
 	})
 	s.learnLocale(body)
 }
 
-// addPlace records a place name and each comma-separated part of it.
+// addPlace records a place name and each comma-separated part of it. The
+// fixed values that the place rules write are not places.
 func (s *Scrubber) addPlace(v string) {
 	v = strings.TrimSpace(v)
 	if v == "" {
@@ -194,7 +188,7 @@ func (s *Scrubber) addPlace(v string) {
 	}
 	for _, part := range append(strings.Split(v, ","), v) {
 		part = strings.TrimSpace(part)
-		if utf8.RuneCountInString(part) >= minPlaceGlobal {
+		if utf8.RuneCountInString(part) >= minPlaceGlobal && !isFixed(part) {
 			s.places[part] = true
 		}
 	}
@@ -204,28 +198,35 @@ func (s *Scrubber) addPlace(v string) {
 // scrub still finds something.
 func (s *Scrubber) Scrub(p Page) ([]byte, error) {
 	body := string(p.Body)
+	var nonces []string // hunted in this page only
+	if !p.Exempt {
+		nonces = pageNonces(body)
+	}
 
-	// Fields in place: tokens, then places.
+	// Fields in place: tokens, then places. A token value under
+	// minTokenGlobal characters stays, in a field or a URL parameter.
 	if !p.Exempt {
 		body = maskSpans(body, func(fn func(span)) {
-			eachField(body, isTokenName, func(_ string, v span) { fn(v) })
+			long := func(v span) {
+				if utf8.RuneCountInString(v.text(body)) >= minTokenGlobal {
+					fn(v)
+				}
+			}
+			eachField(body, isTokenName, func(_ string, v span) { long(v) })
 			eachURLParam(body, func(name string, v span) {
 				if isTokenName(name) {
-					fn(v)
+					long(v)
 				}
 			})
 			eachInputValue(body, fn)
 			eachChallengeValue(body, fn)
+			requestValues(body, fn)
 		})
 	}
-	body = maskSpans(body, func(fn func(span)) {
-		eachField(body, isPlaceField, func(_ string, v span) { fn(v) })
-		eachEfLocAttr(body, func(_ string, v span) { fn(v) })
-		eachLatLong(body, fn)
-	})
+	body = replaceFixes(body, func(fn func(fix)) { eachPlaceFix(body, fn) })
 	body = rewriteLocale(body)
 
-	// Values found anywhere, in every page.
+	// Values found anywhere, in every page, and this page's nonces.
 	var exact []string
 	for v := range s.cookies {
 		exact = append(exact, v)
@@ -234,6 +235,7 @@ func (s *Scrubber) Scrub(p Page) ([]byte, error) {
 		for v := range s.tokens {
 			exact = append(exact, v)
 		}
+		exact = append(exact, nonces...)
 	}
 	body = replaceExact(body, exact)
 	words := make([]string, 0, len(s.places)+len(s.opts.Hide))
@@ -250,14 +252,17 @@ func (s *Scrubber) Scrub(p Page) ([]byte, error) {
 	body = replaceIPs(body)
 
 	out := []byte(body)
-	if err := s.Check(p, out); err != nil {
+	if err := s.check(p, out, nonces); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
 // Check reports what of the scrubbed body still identifies the host.
-func (s *Scrubber) Check(p Page, body []byte) error {
+func (s *Scrubber) Check(p Page, body []byte) error { return s.check(p, body, nil) }
+
+// check is Check, with values of the page itself that must be gone too.
+func (s *Scrubber) check(p Page, body []byte, local []string) error {
 	b := string(body)
 	var found []string
 	eachIP(b, func(_, _ int, a netip.Addr) {
@@ -275,6 +280,11 @@ func (s *Scrubber) Check(p Page, body []byte) error {
 		for v := range s.tokens {
 			if isSecret(v) && strings.Contains(b, v) {
 				found = append(found, fmt.Sprintf("token value (%d chars)", len(v)))
+			}
+		}
+		for _, v := range local {
+			if isSecret(v) && strings.Contains(b, v) {
+				found = append(found, fmt.Sprintf("nonce value (%d chars)", len(v)))
 			}
 		}
 	}
@@ -347,14 +357,6 @@ func isTokenName(name string) bool {
 	return false
 }
 
-// Place fields: Brave's, and Bing's Region and RevIpCC.
-var placeFields = map[string]bool{
-	"postal_code": true, "city": true, "state": true, "header_country": true,
-	"user_location_label": true, "Region": true, "RevIpCC": true,
-}
-
-func isPlaceField(name string) bool { return placeFields[name] }
-
 // fieldRe finds a field name in JavaScript or JSON: right after {, ",",
 // ; or (, optionally quoted (also with escaped quotes, as in JSON inside a
 // string), then : or =. A name anywhere else, such as the last word of a
@@ -362,8 +364,9 @@ func isPlaceField(name string) bool { return placeFields[name] }
 var fieldRe = regexp.MustCompile(`[{,;(]\s*(?:\\?["'])?([A-Za-z_$][A-Za-z0-9_$-]*)(?:\\?["'])?\s*[:=]\s*`)
 
 // eachField calls fn with the value span of every field whose name match
-// accepts. It skips values that are objects, arrays, numbers-only
-// keywords or empty.
+// accepts. A value counts only when it is a quoted string or a bare
+// number: a bare word such as t.cid is code, and objects, arrays and empty
+// values are skipped too.
 func eachField(s string, match func(string) bool, fn func(name string, v span)) {
 	for _, m := range fieldRe.FindAllStringSubmatchIndex(s, -1) {
 		name := s[m[2]:m[3]]
@@ -377,7 +380,7 @@ func eachField(s string, match func(string) bool, fn func(name string, v span)) 
 }
 
 // valueAt reads a scalar value starting at i: a quoted string (its
-// contents) or a bare token.
+// contents) or a bare number.
 func valueAt(s string, i int) (span, bool) {
 	if i >= len(s) {
 		return span{}, false
@@ -407,17 +410,18 @@ func valueAt(s string, i int) (span, bool) {
 	for j < len(s) && isBareChar(s[j]) {
 		j++
 	}
-	v := s[i:j]
-	switch v {
-	case "", "null", "true", "false", "void", "undefined", "NaN":
+	if !bareNumberRe.MatchString(s[i:j]) {
 		return span{}, false
 	}
 	return span{i, j}, true
 }
 
+// bareNumberRe is the only bare value that counts: a decimal number.
+var bareNumberRe = regexp.MustCompile(`^-?[0-9]+(?:\.[0-9]+)?$`)
+
 func isBareChar(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' ||
-		c == '_' || c == '-' || c == '.' || c == '%' || c == '+' || c == '/'
+		c == '_' || c == '-' || c == '.' || c == '%' || c == '+' || c == '/' || c == '$'
 }
 
 // urlParamRe finds name=value after ?, &, &amp; or &.
