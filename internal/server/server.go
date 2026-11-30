@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/gureetk/seekgo/internal/config"
@@ -61,6 +62,11 @@ type Server struct {
 	webSearch webSearchFunc
 	// apiKey is the SHA-256 of [api] key, or nil when no key is set.
 	apiKey []byte
+	// limits are the visitor limits of [limits].
+	limits *limits
+	// forwardedOnce makes the X-Forwarded-For warning once for each
+	// start.
+	forwardedOnce sync.Once
 }
 
 // New builds a server from a validated config.
@@ -90,6 +96,10 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 	if err != nil {
 		return nil, fmt.Errorf("server: %w", err)
 	}
+	lim, err := newLimits(cfg.Limits, nil)
+	if err != nil {
+		return nil, fmt.Errorf("server: limits: %w", err)
+	}
 	engines, err := buildEngines(cfg)
 	if err != nil {
 		return nil, err
@@ -112,6 +122,7 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 		wiki:    wiki,
 		health:  health.New(healthRules(cfg.Health), nil),
 		apiKey:  apiKeyHash(cfg.API.Key),
+		limits:  lim,
 	}
 	if cfg.Search.SaveFailedPages {
 		if cfg.Imgproxy.CacheDir == "" {
@@ -123,7 +134,7 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 	}
 	s.searcher = newSearcher(cfg, func() *engineSet { return s.engines }, s)
 	s.webSearch = s.liveSearch
-	s.handler = s.recoverPanics(s.securityHeaders(s.logRequests(s.routes())))
+	s.handler = s.recoverPanics(s.securityHeaders(s.warnForwarded(s.logRequests(s.routes()))))
 	return s, nil
 }
 

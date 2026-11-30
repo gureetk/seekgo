@@ -24,6 +24,9 @@ func newTestServer(t *testing.T, mutate func(*config.Config)) *Server {
 	t.Helper()
 	cfg := config.Defaults()
 	cfg.Imgproxy.CacheDir = t.TempDir() // never the host's /var/cache/seekgo
+	// Every test request comes from one address: the limit tests turn
+	// the limits on.
+	cfg.Limits = config.LimitsConfig{Search: "off", Images: "off"}
 	if mutate != nil {
 		mutate(cfg)
 	}

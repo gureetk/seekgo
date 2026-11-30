@@ -20,6 +20,6 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /engines", s.handleEngines)
 	mux.HandleFunc("POST /engines", s.handleEngineRetry)
 	mux.Handle("GET /static/", s.staticHandler())
-	mux.Handle("GET "+imgproxy.Path, s.img)
+	mux.Handle("GET "+imgproxy.Path, s.limitImages(s.img))
 	return mux
 }

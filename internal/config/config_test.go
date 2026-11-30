@@ -483,3 +483,40 @@ func TestEffectiveRedactsKey(t *testing.T) {
 		t.Errorf("key not redacted:\n%s", out)
 	}
 }
+
+func TestLimits(t *testing.T) {
+	d := Defaults().Limits
+	if d != (LimitsConfig{Search: "30/m", SearchBurst: 10, Images: "600/m", ImagesBurst: 300, Concurrent: 8}) {
+		t.Errorf("defaults %+v", d)
+	}
+	p := writeFile(t, t.TempDir(), "c.toml", "[limits]\nsearch = \"off\"\nimages = \"0\"\nconcurrent = 0\n")
+	cfg, _, err := Load(p, noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !RateOff(cfg.Limits.Search) || !RateOff(cfg.Limits.Images) || cfg.Limits.Concurrent != 0 || cfg.Limits.SearchBurst != 10 {
+		t.Errorf("off: %+v", cfg.Limits)
+	}
+	for _, tc := range []struct {
+		mutate func(*LimitsConfig)
+		want   string
+	}{
+		{func(l *LimitsConfig) { l.Search = "30" }, "limits.search"},
+		{func(l *LimitsConfig) { l.Images = "fast" }, "limits.images"},
+		{func(l *LimitsConfig) { l.SearchBurst = 0 }, "limits.search_burst"},
+		{func(l *LimitsConfig) { l.ImagesBurst = -1 }, "limits.images_burst"},
+		{func(l *LimitsConfig) { l.Concurrent = -1 }, "limits.concurrent"},
+	} {
+		c := Defaults()
+		tc.mutate(&c.Limits)
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%+v: %v, want %q", c.Limits, err, tc.want)
+		}
+	}
+	// A burst does not matter while its rate is off.
+	c := Defaults()
+	c.Limits.Search, c.Limits.SearchBurst = "off", 0
+	if err := c.Validate(); err != nil {
+		t.Errorf("burst 0 with the rate off: %v", err)
+	}
+}

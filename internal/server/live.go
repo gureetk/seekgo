@@ -249,7 +249,8 @@ func (r *searchRun) everyEngineFailed() bool {
 // token under outbound.rate, is left out before the fan-out, so the
 // others' results are still cached. The fan-out takes the tokens, so a
 // search answered from the cache or shared with another takes none. An
-// *errNoAnswer with no names means that no engine is enabled. Any other
+// *errNoAnswer with no names means that no engine is enabled, and errBusy
+// that no place under limits.concurrent came free in time. Any other
 // error means ctx ended first. An engine that opts leaves out is not
 // asked, and is not named among the unresponsive.
 func (s *Server) runSearch(ctx context.Context, q engine.Query, opts searchOptions) (*searchRun, error) {
@@ -259,6 +260,7 @@ func (s *Server) runSearch(ctx context.Context, q engine.Query, opts searchOptio
 	}
 	run := &searchRun{engines: engines}
 	asked := make([]engine.Engine, 0, len(engines))
+	ids := make([]string, 0, len(engines))
 	for _, e := range engines {
 		info := safeInfo(e)
 		if info.Serves(q) {
@@ -272,11 +274,17 @@ func (s *Server) runSearch(ctx context.Context, q engine.Query, opts searchOptio
 			}
 		}
 		asked = append(asked, e)
+		ids = append(ids, info.ID)
 	}
 	if len(asked) == 0 {
 		run.res = &search.Results{Query: q}
 		return run, nil
 	}
+	release, err := s.searchSlot(ctx, ids, q)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	start := time.Now()
 	res, shared, err := s.searcher.Search(ctx, asked, q)
 	if err != nil {
@@ -285,6 +293,18 @@ func (s *Server) runSearch(ctx context.Context, q engine.Query, opts searchOptio
 	run.res = res
 	s.logSearch(q, res, shared, time.Since(start))
 	return run, nil
+}
+
+// searchSlot takes a place under limits.concurrent for a search of the
+// engines with these IDs, unless the cache holds its answer: a search
+// answered from the cache asks no engine and does not count.
+func (s *Server) searchSlot(ctx context.Context, ids []string, q engine.Query) (func(), error) {
+	if c := s.searcher.Cache; c != nil {
+		if _, ok := c.Get(search.KeyFor(q, ids)); ok {
+			return func() {}, nil
+		}
+	}
+	return s.takeSlot(ctx)
 }
 
 // liveSearch is the /search search for the results and images pages. An
