@@ -1,0 +1,52 @@
+[
+  {
+    "url": "https://rust-lang.org/",
+    "title": "Rust Programming Language",
+    "snippet": "In 2018, the Rust community decided to improve the programming experience for a few distinct domains (see the 2018 roadmap )."
+  },
+  {
+    "url": "https://www.rust-lang.org/learn",
+    "title": "Learn Rust - Rust Programming Language",
+    "snippet": "Affectionately nicknamed “the book,” The Rust Programming Language will give you an overview of the language from first principles."
+  },
+  {
+    "url": "https://rust-lang.org/tools/install/",
+    "title": "Install Rust - Rust Programming Language",
+    "snippet": "To start using Rust, download the installer, then run the program and follow the onscreen instructions. ... In the Rust development environment, all ..."
+  },
+  {
+    "url": "https://rust-lang.org/learn/get-started/",
+    "title": "Getting started - Rust Programming Language",
+    "snippet": "Many Rust programmers call themselves “Rustaceans,” a play on the word “ crustacean .” We refer to Ferris with any pronouns “she,” “he ..."
+  },
+  {
+    "url": "https://doc.rust-lang.org/book/",
+    "title": "The Rust Programming Language - The Rust Programming Language",
+    "snippet": "The Rust Programming Language ... This version of the text assumes you’re using Rust 1.97.0 (released 2026-07-09) or later with edition = \"2024\" in ..."
+  },
+  {
+    "url": "https://doc.rust-lang.org/stable/book/",
+    "title": "The Rust Programming Language - The Rust Programming Language",
+    "snippet": "The Rust Programming Language ... This version of the text assumes you’re using Rust 1.97.0 (released 2026-07-09) or later with edition = \"2024\" in ..."
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+    "title": "Rust (programming language) - Wikipedia",
+    "snippet": "Rust is a general-purpose programming language emphasizing ... It can be invoked as a standalone program, or from a Rust project through Cargo."
+  },
+  {
+    "url": "https://rust-lang.github.io/async-book/index.html",
+    "title": "Introduction - Asynchronous Programming in Rust",
+    "snippet": "In particular, async programming in Rust has a powerful concept of cancellation and supports many different flavours of concurrency (expressed using ..."
+  },
+  {
+    "url": "https://www.infoworld.com/article/2255250/what-is-rust-safe-fast-and-easy-software-development.html",
+    "title": "What is the Rust language? Safe, fast, and easy software",
+    "snippet": "A common rite of passage for newbie Rust programmers is fighting the borrow checker, where they discover firsthand how meticulous the compiler is ..."
+  },
+  {
+    "url": "https://blog.rust-lang.org/",
+    "title": "The Rust Programming Language Blog",
+    "snippet": "This is the main Rust blog . Rust teams use this blog to announce major developments in the world of Rust. ... Maintained by the Rust Team."
+  }
+]

@@ -333,9 +333,9 @@ func TestBuildEngines(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer es.close()
-	// The config names four engines; this build has Bing and DuckDuckGo,
-	// and the rest are left out without an error.
-	want := []string{"bing", "duckduckgo"}
+	// The config names four engines; this build has Bing, DuckDuckGo and
+	// Mojeek, and Brave is left out without an error.
+	want := []string{"bing", "duckduckgo", "mojeek"}
 	if !reflect.DeepEqual(es.order, want) || !reflect.DeepEqual(es.registry.IDs(), want) {
 		t.Errorf("order %v, registry %v", es.order, es.registry.IDs())
 	}
@@ -352,15 +352,54 @@ func TestBuildEngines(t *testing.T) {
 
 	cfg.Engines["bing"] = config.EngineConfig{Enabled: false, Weight: 1}
 	es2, err := buildEngines(cfg)
-	if err != nil || !reflect.DeepEqual(es2.order, []string{"duckduckgo"}) {
+	if err != nil || !reflect.DeepEqual(es2.order, []string{"duckduckgo", "mojeek"}) {
 		t.Errorf("bing disabled: %v, %v", es2.order, err)
 	}
 	es2.close()
 
 	cfg.Engines["duckduckgo"] = config.EngineConfig{Enabled: false, Weight: 0.5}
+	cfg.Engines["mojeek"] = config.EngineConfig{Enabled: false, Weight: 1}
 	es3, err := buildEngines(cfg)
 	if err != nil || len(es3.order) != 0 {
-		t.Errorf("bing and duckduckgo disabled: %v, %v", es3.order, err)
+		t.Errorf("bing, duckduckgo and mojeek disabled: %v, %v", es3.order, err)
+	}
+}
+
+// warmEngine records Warm and its stop.
+type warmEngine struct {
+	staticEngine
+	client  netx.Client
+	stopped atomic.Bool
+}
+
+func (e *warmEngine) Warm(c netx.Client) func() {
+	e.client = c
+	return func() { e.stopped.Store(true) }
+}
+
+// Building the engines starts nothing; warm starts each Warmer with its
+// own client, and close stops it. Only Serve calls warm.
+func TestWarmEngines(t *testing.T) {
+	w := &warmEngine{staticEngine: staticEngine{id: "w", name: "W"}}
+	es := &engineSet{registry: engine.NewRegistry(), clients: map[string]netx.Client{}}
+	if err := es.registry.Register(w); err != nil {
+		t.Fatal(err)
+	}
+	c, err := netx.NewPlain(netx.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	es.order, es.clients["w"] = []string{"w"}, c
+	if w.client != nil {
+		t.Fatal("warmed before warm")
+	}
+	es.warm()
+	if w.client != c {
+		t.Errorf("Warm got %v, want the engine's client", w.client)
+	}
+	es.close()
+	if !w.stopped.Load() {
+		t.Error("close did not stop the warm engine")
 	}
 }
 

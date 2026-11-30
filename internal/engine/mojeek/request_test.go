@@ -16,8 +16,9 @@ func TestSearchRequest(t *testing.T) {
 	}{
 		{engine.Query{Text: "rust programming"}, "https://www.mojeek.com/search?q=rust+programming&safe=0"},
 		{engine.Query{Text: "x", SafeSearch: engine.SafeModerate}, "https://www.mojeek.com/search?q=x&safe=1"},
-		{engine.Query{Text: "x", SafeSearch: engine.SafeStrict, Page: 2}, "https://www.mojeek.com/search?q=x&safe=1&s=10"},
-		{engine.Query{Text: "x", Page: 10}, "https://www.mojeek.com/search?q=x&safe=0&s=90"},
+		{engine.Query{Text: "x", SafeSearch: engine.SafeStrict, Page: 2}, "https://www.mojeek.com/search?q=x&safe=1&s=11"},
+		{engine.Query{Text: "x", Page: 3}, "https://www.mojeek.com/search?q=x&safe=0&s=21"},
+		{engine.Query{Text: "x", Page: 10}, "https://www.mojeek.com/search?q=x&safe=0&s=91"},
 	} {
 		r, err := BuildRequest(tc.q)
 		if err != nil {

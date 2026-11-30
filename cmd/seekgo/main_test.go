@@ -158,13 +158,25 @@ func TestRunServesAndStops(t *testing.T) {
 	addr := ln.Addr().String()
 	ln.Close()
 
+	// Serving starts the engines' background work (Mojeek's handshake).
+	// A proxy on a closed local port keeps it off the internet.
+	pl, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := "http://" + pl.Addr().String()
+	pl.Close()
+
 	ctx, cancel := context.WithCancel(context.Background())
 	var logs syncBuffer
 	done := make(chan int, 1)
 	cacheDir := t.TempDir() // never the host's /var/cache/seekgo
 	env := func(k string) string {
-		if k == "SEEKGO_IMGPROXY_CACHE_DIR" {
+		switch k {
+		case "SEEKGO_IMGPROXY_CACHE_DIR":
 			return cacheDir
+		case "SEEKGO_OUTBOUND_PROXY":
+			return proxy
 		}
 		return ""
 	}

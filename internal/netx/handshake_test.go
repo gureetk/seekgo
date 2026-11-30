@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package netx
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// fakeSolver counts its calls. Each call waits for release (when set) or
+// for its context, then answers with tok or err.
+type fakeSolver struct {
+	calls   atomic.Int64
+	release chan struct{}
+	mu      sync.Mutex
+	tok     Token
+	err     error
+}
+
+func (s *fakeSolver) Challenged(*Response) bool { return false }
+
+func (s *fakeSolver) Solve(ctx context.Context, _ Client) (Token, error) {
+	s.calls.Add(1)
+	if s.release != nil {
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return Token{}, ctx.Err()
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tok, s.err
+}
+
+func (s *fakeSolver) answer(tok Token, err error) {
+	s.mu.Lock()
+	s.tok, s.err = tok, err
+	s.mu.Unlock()
+}
+
+type nopClient struct{}
+
+func (nopClient) Do(context.Context, *Request) (*Response, error) {
+	return nil, errors.New("no network")
+}
+func (nopClient) Mode() string { return ModePlain }
+
+// idle waits until no handshake runs.
+func idle(t *testing.T, h *Handshake) {
+	t.Helper()
+	for i := 0; i < 500; i++ {
+		h.mu.Lock()
+		r := h.running
+		h.mu.Unlock()
+		if !r {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatal("the handshake never finished")
+}
+
+func token(life time.Duration) Token {
+	return Token{Cookies: map[string]string{"chllg": "t"}, Expires: time.Now().Add(life)}
+}
+
+// Searches that find no token answer at once, and one handshake serves
+// them all.
+func TestHandshakeOnceForAll(t *testing.T) {
+	s := &fakeSolver{release: make(chan struct{})}
+	s.answer(token(time.Hour), nil)
+	h := NewHandshake("mojeek", s, NewTokenStore())
+	defer h.Close()
+
+	var wg sync.WaitGroup
+	start := time.Now()
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, ok := h.Token(nopClient{}); ok {
+				t.Error("a token before the handshake ended")
+			}
+		}()
+	}
+	wg.Wait()
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("searches waited %v for the handshake", d)
+	}
+	close(s.release)
+	idle(t, h)
+	if n := s.calls.Load(); n != 1 {
+		t.Errorf("%d handshakes, want 1", n)
+	}
+	if tok, ok := h.Token(nopClient{}); !ok || tok.Cookies["chllg"] != "t" {
+		t.Errorf("after the handshake: %v %v", tok, ok)
+	}
+	if n := s.calls.Load(); n != 1 {
+		t.Errorf("a valid token started another handshake (%d)", n)
+	}
+}
+
+// Start runs the handshake before any search asks.
+func TestHandshakeStart(t *testing.T) {
+	s := &fakeSolver{}
+	s.answer(token(time.Hour), nil)
+	h := NewHandshake("mojeek", s, NewTokenStore())
+	defer h.Close()
+	h.Start(nopClient{})
+	idle(t, h)
+	if _, ok := h.Token(nil); !ok || s.calls.Load() != 1 {
+		t.Errorf("no token after Start (%d calls)", s.calls.Load())
+	}
+}
+
+// A failed handshake is not repeated at once: the next one waits, longer
+// after each failure in a row.
+func TestHandshakeFailureWaits(t *testing.T) {
+	s := &fakeSolver{}
+	s.answer(Token{}, ErrChallengeFailed)
+	h := NewHandshake("mojeek", s, NewTokenStore())
+	defer h.Close()
+	var mu sync.Mutex
+	now := time.Now()
+	h.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
+
+	h.Token(nopClient{})
+	idle(t, h)
+	if !errors.Is(h.Err(), ErrChallengeFailed) {
+		t.Errorf("Err = %v", h.Err())
+	}
+	h.Token(nopClient{})
+	idle(t, h)
+	if n := s.calls.Load(); n != 1 {
+		t.Fatalf("%d handshakes right after a failure, want 1", n)
+	}
+	advance(HandshakeRetryFirst)
+	h.Token(nopClient{})
+	idle(t, h)
+	if n := s.calls.Load(); n != 2 {
+		t.Fatalf("%d handshakes after the first pause, want 2", n)
+	}
+	advance(HandshakeRetryFirst) // the second pause is twice as long
+	h.Token(nopClient{})
+	idle(t, h)
+	if n := s.calls.Load(); n != 2 {
+		t.Fatalf("%d handshakes, want 2: the pause doubles", n)
+	}
+	advance(HandshakeRetryFirst)
+	s.answer(token(time.Hour), nil)
+	h.Token(nopClient{})
+	idle(t, h)
+	if _, ok := h.Token(nopClient{}); !ok || h.Err() != nil {
+		t.Errorf("no token after a success: %v", h.Err())
+	}
+
+	for n, want := range map[int]time.Duration{1: time.Minute, 2: 2 * time.Minute, 4: 8 * time.Minute, 7: time.Hour, 50: time.Hour} {
+		if got := retryAfter(n); got != want {
+			t.Errorf("retryAfter(%d) = %v, want %v", n, got, want)
+		}
+	}
+}
+
+// A token is refreshed before it expires, and a rejected token is dropped
+// and replaced.
+func TestHandshakeRefreshAndReject(t *testing.T) {
+	s := &fakeSolver{}
+	s.answer(token(200*time.Millisecond), nil)
+	h := NewHandshake("mojeek", s, NewTokenStore())
+	h.Start(nopClient{})
+	deadline := time.Now().Add(2 * time.Second)
+	for s.calls.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := s.calls.Load(); n < 2 {
+		t.Fatalf("the token was not refreshed before it expired (%d handshakes)", n)
+	}
+	h.Close()
+
+	s = &fakeSolver{}
+	s.answer(token(time.Hour), nil)
+	h = NewHandshake("mojeek", s, NewTokenStore())
+	defer h.Close()
+	h.Start(nopClient{})
+	idle(t, h)
+	h.Reject(nil)
+	idle(t, h)
+	if n := s.calls.Load(); n != 2 {
+		t.Errorf("%d handshakes, want 2: Reject starts one", n)
+	}
+	if _, ok := h.Token(nil); !ok {
+		t.Error("no token after the new handshake")
+	}
+}
+
+// Close stops a running handshake and no new one starts.
+func TestHandshakeClose(t *testing.T) {
+	s := &fakeSolver{release: make(chan struct{})}
+	h := NewHandshake("mojeek", s, NewTokenStore())
+	h.Start(nopClient{})
+	done := make(chan struct{})
+	go func() { h.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close did not stop the running handshake")
+	}
+	h.Token(nopClient{})
+	if n := s.calls.Load(); n != 1 {
+		t.Errorf("%d handshakes, want 1: none after Close", n)
+	}
+}
