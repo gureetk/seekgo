@@ -3,7 +3,9 @@
 Pages saved from the engines, for the parsers' golden tests. They were
 captured on 2026-11-29 by the director's probe tool (seekgo-probe 0.6) from
 the user's network, scrubbed by it, checked by the director and committed
-unchanged. Do not run them through internal/scrub again.
+unchanged. Do not rewrite them through internal/scrub:
+`TestRepoTestdataRescrub` in internal/scrub scrubs them again in memory and
+fails if that would change anything.
 
 One change since: on 2026-11-30 two values that Bing issues for a single
 request were masked by hand in every Bing page with `scrub.Mask`, which

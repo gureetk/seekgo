@@ -8,9 +8,9 @@ import (
 )
 
 // The place rules from the M4 brief, after the director's capture tool,
-// version 0.6 (seekgo-probe scrub.go). Unlike the masks, these write fixed
-// values: Anytown, US for a place label, US for a country code and en-US
-// for a market.
+// version 0.6 (seekgo-probe scrub.go). Like the place fields of places.go,
+// these write fixed values: Anytown, US for a place label, US for a
+// country code and en-US for a market.
 
 // PlaceLabel replaces the place that Mojeek prints in its footer.
 const PlaceLabel = "Anytown, US"
@@ -44,11 +44,11 @@ func isLetters2(s string) bool {
 
 func isASCIILetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 
-// addCountry records a found country code, upper case. US is the
-// replacement, so it is never recorded.
+// addCountry records a found country code, upper case. The fixed values
+// (US, the replacement, and XX) are never recorded.
 func (s *Scrubber) addCountry(cc string) {
 	cc = strings.ToUpper(cc)
-	if isLetters2(cc) && cc != "US" {
+	if isLetters2(cc) && !isFixed(cc) {
 		s.countries[cc] = true
 	}
 }

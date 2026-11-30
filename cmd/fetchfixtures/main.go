@@ -7,7 +7,9 @@
 // headers, which stay on the host, and scrubbed/, bodies with addresses,
 // cookie values, session tokens and places removed, which are safe to
 // share. A body that still holds one after the scrub is not written, and
-// the run fails.
+// the run fails. For each body it writes, it lists the long random-looking
+// values still in it, by the name before each kind, so that a person looks
+// at each kind before the page is shared.
 //
 // With -probe it saves nothing: it sends one request per engine and
 // category in every client mode (plain, full over HTTP/2, full over
@@ -503,12 +505,37 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 		if err := os.WriteFile(filepath.Join(scrubbedDir, p.Name), out, 0o644); err != nil {
 			return err
 		}
+		fmt.Fprintf(cfg.stderr, "%-26s %s\n", p.Name, opaqueReport(scrub.OpaqueKinds(out)))
 	}
 	fmt.Fprintf(cfg.stderr, "raw responses (keep on this host): %s\nscrubbed bodies (safe to share): %s\n", rawDir, scrubbedDir)
 	if len(failed) > 0 {
 		return fmt.Errorf("%d of %d failed: %s", len(failed), len(selected(cfg, false)), strings.Join(failed, ", "))
 	}
 	return nil
+}
+
+// maxOpaqueKinds is how many kinds opaqueReport names.
+const maxOpaqueKinds = 12
+
+// opaqueReport says how many long random-looking values a scrubbed body
+// still holds, and the name that stands before each kind. Nothing is
+// refused for them.
+func opaqueReport(kinds []scrub.OpaqueKind) string {
+	if len(kinds) == 0 {
+		return "long random values left: none"
+	}
+	n := 0
+	var names []string
+	for i, k := range kinds {
+		n += k.Count
+		if i < maxOpaqueKinds {
+			names = append(names, k.String())
+		}
+	}
+	if len(kinds) > maxOpaqueKinds {
+		names = append(names, fmt.Sprintf("and %d more kinds", len(kinds)-maxOpaqueKinds))
+	}
+	return fmt.Sprintf("long random values left: %d (%s); look at each kind before sharing", n, strings.Join(names, ", "))
 }
 
 // headersFile describes a request and its response, for raw/.
