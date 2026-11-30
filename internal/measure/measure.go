@@ -119,6 +119,24 @@ func Table(samples []Sample) string {
 	return b.String()
 }
 
+// RunEnv is the environment variable that asks for the measuring runs.
+// Without it they are skipped: they build the binary and start child
+// processes, which is load that the other packages' tests, run beside
+// them, do not need. .github/scripts/measure-run.sh sets it.
+const RunEnv = "SEEKGO_MEASURE"
+
+// SkipUnlessAsked skips a measuring run unless RunEnv is set, and where
+// there is no /proc to read.
+func SkipUnlessAsked(t testing.TB) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("the measuring run reads /proc")
+	}
+	if os.Getenv(RunEnv) == "" {
+		t.Skipf("the measuring run is skipped without %s=1: run sh .github/scripts/measure-run.sh", RunEnv)
+	}
+}
+
 // ChildEnv is the environment variable that tells a test binary it is a
 // measuring run's child, and names the run.
 const ChildEnv = "SEEKGO_MEASURE_CHILD"

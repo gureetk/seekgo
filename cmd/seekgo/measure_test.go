@@ -29,18 +29,13 @@ import (
 //
 // The run sets no target. Run it with -v to see the figures:
 //
-//	go test -count=1 -v -run '^TestMeasure$' ./cmd/seekgo
+//	SEEKGO_MEASURE=1 go test -count=1 -v -run '^TestMeasure$' ./cmd/seekgo
 
 // measureStarts is how many times the binary is started.
 const measureStarts = 5
 
 func TestMeasure(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the measuring run reads /proc")
-	}
-	if testing.Short() {
-		t.Skip("the measuring run is skipped with -short")
-	}
+	measure.SkipUnlessAsked(t)
 	goTool, err := exec.LookPath("go")
 	if err != nil {
 		t.Skip("no go tool to build the binary with")

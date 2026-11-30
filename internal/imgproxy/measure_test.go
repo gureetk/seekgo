@@ -35,17 +35,12 @@ import (
 //
 // The run sets no memory target. Run it with -v to see the figures:
 //
-//	go test -count=1 -v -run '^TestMeasure$' ./internal/imgproxy
+//	SEEKGO_MEASURE=1 go test -count=1 -v -run '^TestMeasure$' ./internal/imgproxy
 
 const measureSecret = "the measuring run's secret"
 
 func TestMeasure(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the measuring run reads /proc")
-	}
-	if testing.Short() {
-		t.Skip("the measuring run is skipped with -short")
-	}
+	measure.SkipUnlessAsked(t)
 	host := newHeldPictures(t, MaxConcurrent)
 	child := measure.StartChild(t, "TestMeasureChild", "imgproxy",
 		"SEEKGO_MEASURE_PICTURES="+host.addr, "SEEKGO_MEASURE_DIR="+t.TempDir())

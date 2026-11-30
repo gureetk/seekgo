@@ -57,25 +57,21 @@ import (
 // The run sets no memory target: it fails when a search does, not on a
 // figure. Run it with -v to see the figures:
 //
-//	go test -count=1 -v -run '^TestMeasure$' ./internal/server
+//	SEEKGO_MEASURE=1 go test -count=1 -v -run '^TestMeasure$' ./internal/server
 //
 // Under the race detector the figures are several times the real ones, so
 // the run is shorter there and says so.
 
 // measureSearches is the mixed run's length, and measureFill how many
-// cached image pages the last phase holds: search.cache_entries' default.
+// image searches the last phase adds: search.cache_entries' default, which
+// search.cache_mb stops the cache well short of.
 const (
 	measureSearches = 100
 	measureFill     = 500
 )
 
 func TestMeasure(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the measuring run reads /proc")
-	}
-	if testing.Short() {
-		t.Skip("the measuring run is skipped with -short")
-	}
+	measure.SkipUnlessAsked(t)
 	fake := newFakeEngines(t)
 	runs := []struct {
 		name string
@@ -168,15 +164,19 @@ func measureServer(t *testing.T, fake *fakeEngines, env []string, fill bool) {
 	}
 
 	var filled measure.Sample
-	var filledEntries int
+	var kept measureKept
 	if fill {
 		for i := 0; i < measureFill; i++ {
 			measureSearch(t, client, base, 1_000_001+2*i) // odd: images
 		}
-		filled = sample("settle", fmt.Sprintf("with %d cached pages of image results, after a collection", measureFill))
-		child.Ask(t, &filledEntries, "cachelen")
-		if filledEntries != measureFill {
-			t.Errorf("%d cached searches after the fill, want %d", filledEntries, measureFill)
+		filled = sample("settle", fmt.Sprintf("after %d more image searches and a collection", measureFill))
+		child.Ask(t, &kept, "kept")
+		// The cache is bounded by size (search.cache_mb), so it holds
+		// fewer pages than searches were made, and all of them of images.
+		if kept.Bytes > kept.MaxBytes || kept.Bytes < kept.MaxBytes-int64(c.ImageBytes) ||
+			kept.Entries != int(kept.Bytes/int64(c.ImageBytes)) || kept.Entries >= measureFill {
+			t.Errorf("after the fill the cache holds %d searches of %d bytes, bound %d, with %d bytes for a page of image results",
+				kept.Entries, kept.Bytes, kept.MaxBytes, c.ImageBytes)
 		}
 	}
 	if u := fake.unexpectedRequests(); len(u) > 0 {
@@ -195,11 +195,11 @@ func measureServer(t *testing.T, fake *fakeEngines, env []string, fill bool) {
 	fmt.Fprintf(&b, "one image search: %d pictures from %d engines, %s as HTML\n", images.results, images.engines, kb(images.pageBytes))
 	fmt.Fprintf(&b, "one cached page of web results: %d results, %s in memory (Results.MemSize)\n", c.WebResults, kb(c.WebBytes))
 	fmt.Fprintf(&b, "one cached page of image results: %d results, %s in memory (Results.MemSize)\n", c.ImageResults, kb(c.ImageBytes))
-	fmt.Fprintf(&b, "cache after the searches: %d entries\n", c.Entries)
+	fmt.Fprintf(&b, "cache after the searches: %d entries, %s by MemSize\n", c.Entries, measure.MB(c.Bytes))
 	if fill {
-		fmt.Fprintf(&b, "%d cached pages of image results: %s by MemSize; heap alloc grew by %s to %s\n",
-			filledEntries, measure.MB(filledEntries*c.ImageBytes),
-			measure.MB(int64(filled.HeapAlloc)-int64(settled.HeapAlloc)), measure.MB(filled.HeapAlloc))
+		fmt.Fprintf(&b, "cache after %d more image searches: %d entries, %s by MemSize, under search.cache_mb = %d; heap alloc went from %s to %s\n",
+			measureFill, kept.Entries, measure.MB(kept.Bytes), kept.MaxBytes>>20,
+			measure.MB(settled.HeapAlloc), measure.MB(filled.HeapAlloc))
 	}
 	t.Log("\n" + b.String())
 }
@@ -308,13 +308,22 @@ func measureCheck(t *testing.T, client *http.Client, base, text, category string
 	}
 }
 
+// measureKept is the child's answer to "kept": what the search cache
+// holds, and its bound by size.
+type measureKept struct {
+	Entries  int   `json:"entries"`
+	Bytes    int64 `json:"bytes"`
+	MaxBytes int64 `json:"max_bytes"`
+}
+
 // measureCache is the child's answer to "cache".
 type measureCache struct {
-	Entries      int `json:"entries"`
-	WebResults   int `json:"web_results"`
-	WebBytes     int `json:"web_bytes"`
-	ImageResults int `json:"image_results"`
-	ImageBytes   int `json:"image_bytes"`
+	Entries      int   `json:"entries"`
+	Bytes        int64 `json:"bytes"`
+	WebResults   int   `json:"web_results"`
+	WebBytes     int   `json:"web_bytes"`
+	ImageResults int   `json:"image_results"`
+	ImageBytes   int   `json:"image_bytes"`
 }
 
 // TestMeasureChild is the measured process. It does nothing unless
@@ -365,10 +374,13 @@ func TestMeasureChild(t *testing.T) {
 		switch cmd {
 		case "addr":
 			return ln.Addr().String(), nil
-		case "cachelen":
-			return s.searcher.Cache.Len(), nil
+		case "kept":
+			return measureKept{
+				Entries: s.searcher.Cache.Len(), Bytes: s.searcher.Cache.Bytes(),
+				MaxBytes: int64(cfg.Search.CacheMB) << 20,
+			}, nil
 		case "cache":
-			c := measureCache{Entries: s.searcher.Cache.Len()}
+			c := measureCache{Entries: s.searcher.Cache.Len(), Bytes: s.searcher.Cache.Bytes()}
 			for cat, into := range map[engine.Category][2]*int{
 				engine.Web:    {&c.WebResults, &c.WebBytes},
 				engine.Images: {&c.ImageResults, &c.ImageBytes},

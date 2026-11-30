@@ -149,6 +149,9 @@ func TestSSRF(t *testing.T) {
 	n.res.set("mapped.example", "::ffff:10.0.0.1")
 	n.res.set("mapped-meta.example", "::ffff:169.254.169.254")
 	n.res.set("nat64.example", "64:ff9b::a00:1")
+	n.res.set("nat64-local.example", "64:ff9b:1::808:808")
+	n.res.set("nat64-local-mixed.example", "151.101.1.69", "64:ff9b:1::a00:1")
+	n.res.set("benchmark.example", "2001:2::1")
 	n.res.set("mixed.example", "151.101.1.69", "10.0.0.1")
 	n.res.set("multicast.example", "224.0.0.251")
 	n.res.set("unspecified.example", "0.0.0.0")
@@ -181,6 +184,12 @@ func TestSSRF(t *testing.T) {
 		{"IPv4-mapped private name", "http://mapped.example/a.png"},
 		{"IPv4-mapped metadata name", "http://mapped-meta.example/a.png"},
 		{"NAT64 private", "http://nat64.example/a.png"},
+		{"local-use NAT64 literal", "http://[64:ff9b:1::808:808]/a.png"},
+		{"local-use NAT64 literal, private", "https://[64:ff9b:1::a00:1]/a.png"},
+		{"local-use NAT64 name", "http://nat64-local.example/a.png"},
+		{"local-use NAT64 among public answers", "http://nat64-local-mixed.example/a.png"},
+		{"benchmarking literal", "http://[2001:2::1]/a.png"},
+		{"benchmarking name", "https://benchmark.example/a.png"},
 		{"public and private answers", "http://mixed.example/a.png"},
 		{"multicast name", "http://multicast.example/a.png"},
 		{"unspecified name", "http://unspecified.example/a.png"},

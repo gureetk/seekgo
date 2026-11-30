@@ -250,7 +250,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", ContentSecurityPolicyDirectImages)
 	}
 	if q.IsImages() {
-		v := buildImagesView(text, q.PageNumber(), res, p.DirectImages)
+		v := buildImagesView(text, q.PageNumber(), res, p.DirectImages, s.cfg.Search.ImagesMax)
 		v.Chrome = p.chrome()
 		v.Notice = s.notice(res.Unresponsive)
 		if len(v.Images) > 0 {
@@ -382,15 +382,19 @@ func buildResultsView(q string, page int, res webPage, direct bool) resultsView 
 }
 
 // buildImagesView keeps the image results with a safe link and a proxied
-// thumbnail, in order. With direct, the thumbnail must be an https
+// thumbnail, in order, and the first max of them when max is above 0
+// (search.images_max). With direct, the thumbnail must be an https
 // address instead.
-func buildImagesView(q string, page int, res webPage, direct bool) imagesView {
+func buildImagesView(q string, page int, res webPage, direct bool, max int) imagesView {
 	last := res.Last
 	if len(res.Results) == 0 {
 		last = page
 	}
 	v := imagesView{Query: q, Pages: makePager(page, last), Direct: direct}
 	for _, r := range res.Results {
+		if max > 0 && len(v.Images) >= max {
+			break // search.images_max
+		}
 		u, ok := safeURL(r.URL)
 		if !ok {
 			continue

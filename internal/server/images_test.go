@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -230,6 +231,76 @@ func TestImagesPageEmptyAndNotice(t *testing.T) {
 	body = get(t, h, "/search?q=x&categories=images", nil).Body.String()
 	if !strings.Contains(body, `<p class="notice" role="status">No answer from Brave. <a href="/engines">engine status</a></p>`) {
 		t.Error("no notice")
+	}
+}
+
+// search.images_max cuts the page to its first pictures, in ranking order.
+// A picture that the page drops anyway does not count, and the JSON
+// answer is not cut.
+func TestImagesMax(t *testing.T) {
+	engines := func() []engine.Engine {
+		bad := images("bad", 1)[0]
+		bad.URL = "javascript:alert(1)"
+		return []engine.Engine{
+			&imageEngine{id: "bing", name: "Bing", results: images("a", 4)},
+			&imageEngine{id: "brave", name: "Brave", maxPage: 1, results: append([]engine.Result{bad}, images("b", 4)...)},
+		}
+	}
+	shown := func(max int) []string {
+		s := newTestServer(t, func(c *config.Config) { c.Search.ImagesMax = max })
+		useEngines(t, s, engines()...)
+		w := get(t, s.Handler(), "/search?q=red+panda&categories=images", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("images_max %d: status %d", max, w.Code)
+		}
+		body := w.Body.String()
+		var targets []string
+		for _, src := range checkNoImageHost(t, body) {
+			targets = append(targets, target(t, src))
+		}
+		summary := fmt.Sprintf(`<p class="summary">%d images from 2 engines`, len(targets))
+		if len(targets) == 1 {
+			summary = `<p class="summary">1 image from 2 engines`
+		}
+		if !strings.Contains(body, summary) {
+			t.Errorf("images_max %d: no summary for %d pictures", max, len(targets))
+		}
+		if !strings.Contains(body, `&amp;categories=images&amp;pageno=2" rel="next">`) {
+			t.Errorf("images_max %d: the pager lost its next page", max)
+		}
+		return targets
+	}
+	thumb := func(prefix string, i int) string {
+		return fmt.Sprintf("https://thumbs.%s.example/th?id=%d&w=300", prefix, i)
+	}
+
+	all := shown(0)
+	if len(all) != 8 {
+		t.Fatalf("no limit: %d pictures, want 8: %v", len(all), all)
+	}
+	if got := shown(3); len(got) != 3 || !slices.Equal(got, all[:3]) {
+		t.Errorf("images_max 3: %v, want the first 3 of %v", got, all)
+	}
+	// Bing's first picture ties with the one of Brave's that the page
+	// drops, so it leads.
+	if got := shown(1); len(got) != 1 || got[0] != thumb("a", 0) {
+		t.Errorf("images_max 1: %v", got)
+	}
+	if got := shown(8); len(got) != 8 {
+		t.Errorf("images_max 8: %d pictures", len(got))
+	}
+	if got := shown(500); len(got) != 8 {
+		t.Errorf("images_max 500: %d pictures", len(got))
+	}
+
+	s := newTestServer(t, func(c *config.Config) { c.Search.ImagesMax = 2; c.API.Enabled = true })
+	useEngines(t, s, engines()...)
+	var out struct {
+		Results []json.RawMessage `json:"results"`
+	}
+	w := get(t, s.Handler(), "/search?q=red+panda&categories=images&format=json", nil)
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || len(out.Results) < 8 {
+		t.Errorf("JSON with images_max 2: %d results, %v", len(out.Results), err)
 	}
 }
 

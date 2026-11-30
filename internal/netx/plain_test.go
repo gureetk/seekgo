@@ -13,8 +13,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -411,5 +413,58 @@ func TestTokenStore(t *testing.T) {
 	}
 	if (Token{Expires: now.Add(time.Hour)}).Valid(now) {
 		t.Error("token with no cookies is valid")
+	}
+}
+
+// A compressed page that never stops growing is cut at the cap. The client
+// gives up once it has decoded MaxBodySize bytes: it does not read on, and
+// it allocates a few times the cap, not what the server offers.
+func TestPlainCompressedBodyIsCut(t *testing.T) {
+	const giveUp = 2 << 30 // the server stops by itself after 2 GB
+	var fed atomic.Int64   // bytes the server has compressed so far
+	stopped := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(stopped)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Encoding", "gzip")
+		zw := gzip.NewWriter(w)
+		chunk := bytes.Repeat([]byte("<p>the same line again</p>\n"), 2048)
+		for fed.Load() < giveUp && r.Context().Err() == nil {
+			if _, err := zw.Write(chunk); err != nil {
+				return
+			}
+			if err := zw.Flush(); err != nil {
+				return
+			}
+			w.(http.Flusher).Flush()
+			fed.Add(int64(len(chunk)))
+		}
+	}))
+	defer srv.Close()
+	c := newPlain(t, Options{})
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	resp, err := c.Do(ctx, &Request{URL: srv.URL})
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, ErrBodyTooLarge) || resp != nil {
+		t.Fatalf("err = %v, response %v; want ErrBodyTooLarge and none", err, resp != nil)
+	}
+	select {
+	case <-stopped:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the server is still sending: the client did not drop the connection")
+	}
+	if n := fed.Load(); n >= giveUp {
+		t.Errorf("the server sent all %d MB: the client read the page whole", n>>20)
+	} else {
+		t.Logf("the server had compressed %d MB of page when the client stopped at %d MB", n>>20, MaxBodySize>>20)
+	}
+	// Reading 2 MB into a growing buffer allocates some 10 MB, and the
+	// server's side of this test about as much again.
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 32*MaxBodySize {
+		t.Errorf("the request allocated %d MB for a cap of %d MB", grew>>20, MaxBodySize>>20)
 	}
 }

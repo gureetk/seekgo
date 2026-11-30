@@ -94,23 +94,48 @@ func (s *Server) clientAddr(r *http.Request) netip.Addr {
 	if !s.trustedAddr(peer) {
 		return peer
 	}
+	return forwardedClient(peer, r.Header.Values("X-Forwarded-For"), s.trustedAddr)
+}
+
+// forwardedClient is clientAddr's walk over the X-Forwarded-For values
+// that a trusted peer sent.
+func forwardedClient(peer netip.Addr, values []string, trusted func(netip.Addr) bool) netip.Addr {
 	var entries []string
-	for _, v := range r.Header.Values("X-Forwarded-For") {
+	for _, v := range values {
 		entries = append(entries, strings.Split(v, ",")...)
 	}
 	last := peer
 	for i := len(entries) - 1; i >= 0; i-- {
-		a, err := netip.ParseAddr(strings.TrimSpace(entries[i]))
-		if err != nil {
+		a, ok := forwardedAddr(entries[i])
+		if !ok {
 			return last
 		}
-		a = a.WithZone("").Unmap()
-		if !s.trustedAddr(a) {
+		if !trusted(a) {
 			return a
 		}
 		last = a
 	}
 	return last
+}
+
+// forwardedAddr reads one X-Forwarded-For entry: an IP address, alone or
+// with a port as some proxies write it, such as 203.0.113.7:4711 or
+// [2001:db8::1]:4711, or in brackets without one. The port is dropped, and
+// so is an IPv6 zone.
+func forwardedAddr(entry string) (netip.Addr, bool) {
+	entry = strings.TrimSpace(entry)
+	a, err := netip.ParseAddr(entry)
+	if err != nil {
+		if ap, perr := netip.ParseAddrPort(entry); perr == nil {
+			a, err = ap.Addr(), nil
+		} else if len(entry) > 2 && entry[0] == '[' && entry[len(entry)-1] == ']' {
+			a, err = netip.ParseAddr(entry[1 : len(entry)-1])
+		}
+	}
+	if err != nil || !a.IsValid() {
+		return netip.Addr{}, false
+	}
+	return a.WithZone("").Unmap(), true
 }
 
 // warnForwarded logs, once for each start, that a peer that is not a

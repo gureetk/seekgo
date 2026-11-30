@@ -572,3 +572,47 @@ func TestDeployConfigListsEveryKey(t *testing.T) {
 	// A key in the file that the struct lacks fails Load, and a value
 	// other than the default fails TestDeployConfigIsValid.
 }
+
+// search.cache_mb and search.images_max: their defaults, a file's values
+// and the values that are refused.
+func TestCacheMBAndImagesMax(t *testing.T) {
+	d := Defaults()
+	if d.Search.CacheMB != 32 || d.Search.ImagesMax != 0 {
+		t.Errorf("defaults: cache_mb %d, images_max %d, want 32 and 0", d.Search.CacheMB, d.Search.ImagesMax)
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[search]\ncache_mb = 0\nimages_max = 100\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := Load(path, noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Search.CacheMB != 0 || cfg.Search.ImagesMax != 100 || cfg.Search.CacheEntries != 500 {
+		t.Errorf("from the file: %+v", cfg.Search)
+	}
+	out, err := cfg.Effective()
+	if err != nil || !strings.Contains(string(out), "cache_mb = 0") || !strings.Contains(string(out), "images_max = 100") {
+		t.Errorf("the effective config lacks the keys: %v\n%s", err, out)
+	}
+
+	for _, tc := range []struct {
+		mb, max int
+		want    string
+	}{
+		{-1, 0, "search.cache_mb -1"},
+		{MaxCacheMB + 1, 0, "search.cache_mb"},
+		{32, -1, "search.images_max -1"},
+	} {
+		c := Defaults()
+		c.Search.CacheMB, c.Search.ImagesMax = tc.mb, tc.max
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("cache_mb %d, images_max %d: error %v, want one about %s", tc.mb, tc.max, err, tc.want)
+		}
+	}
+	c := Defaults()
+	c.Search.CacheMB, c.Search.ImagesMax = MaxCacheMB, 1
+	if err := c.Validate(); err != nil {
+		t.Errorf("the largest cache_mb: %v", err)
+	}
+}
