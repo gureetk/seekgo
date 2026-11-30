@@ -28,6 +28,11 @@ healthy() {
 sh deploy/install.sh "$bin"
 systemd-analyze verify /etc/systemd/system/seekgo.service
 systemctl is-enabled seekgo
+# A new config is root:seekgo 0640 and holds a random secret of 64 hex digits.
+test "$(stat -c %U:%G /etc/seekgo/config.toml)" = root:seekgo
+test "$(stat -c %a /etc/seekgo/config.toml)" = 640
+grep -Eq '^secret = "[0-9a-f]{64}"$' /etc/seekgo/config.toml
+secret=$(sed -n 's/^secret = "\(.*\)"$/\1/p' /etc/seekgo/config.toml)
 
 # Before the service first starts (see the top).
 mkdir -p /etc/systemd/system/seekgo.service.d
@@ -56,6 +61,7 @@ pid3=$(systemctl show -p MainPID --value seekgo)
 sh deploy/install.sh "$bin"
 healthy
 test "$(systemctl show -p MainPID --value seekgo)" != "$pid3"
+test "$(sed -n 's/^secret = "\(.*\)"$/\1/p' /etc/seekgo/config.toml)" = "$secret"
 
 systemctl stop seekgo
 journalctl -u seekgo --no-pager | grep 'seekgo started'

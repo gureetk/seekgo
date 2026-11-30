@@ -189,13 +189,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Syntax
         run: |
-          for f in deploy/*.sh deploy/seekgo.initd .github/scripts/*.sh scripts/*.sh; do
+          for f in deploy/*.sh deploy/apk/*.sh deploy/seekgo.initd .github/scripts/*.sh scripts/*.sh; do
             sh -n "$f"
           done
       - name: shellcheck
         run: |
           shellcheck --version | head -n 2
-          shellcheck -s sh deploy/*.sh .github/scripts/*.sh scripts/*.sh
+          shellcheck -s sh deploy/*.sh deploy/apk/*.sh .github/scripts/*.sh scripts/*.sh
           shellcheck -s sh -e SC2034 deploy/seekgo.initd
       - name: scripts/smoke.sh against a local stub (no live engine)
         run: sh .github/scripts/smoke-script-test.sh
@@ -225,7 +225,7 @@ jobs:
         run: |
           cp deploy/install.sh dist/
           docker run --rm -v "$PWD/dist:/opt/dist:ro" -v "$PWD/.github/scripts:/opt/ci:ro" \
-            alpine sh /opt/ci/openrc-test.sh
+            alpine sh /opt/ci/openrc-test.sh install.sh
 
   service-systemd:
     name: systemd service on the runner
@@ -239,6 +239,49 @@ jobs:
           path: dist
       - name: install.sh, then start, restart, kill and upgrade the service
         run: sudo sh .github/scripts/systemd-test.sh dist/seekgo-linux-amd64
+
+  apk:
+    name: .apk for Alpine, x86_64 and aarch64
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      # An exact version: the package is built by this tool, so a new one is
+      # a change to review. Its go.mod needs the current stable Go.
+      NFPM_VERSION: v2.49.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          check-latest: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: seekgo-linux-*
+          path: dist
+          merge-multiple: true
+      - name: Install nfpm
+        run: |
+          go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@${NFPM_VERSION}"
+          echo "$(go env GOPATH)/bin" >>"$GITHUB_PATH"
+      - name: Build both packages from the build job's binaries, and look inside
+        run: |
+          nfpm --version | grep -E 'GitVersion|GoVersion'
+          version="0.0.0_git${GITHUB_RUN_NUMBER}"
+          sh .github/scripts/apk-build.sh dist apk "${version}"
+          sh .github/scripts/apk-verify.sh dist apk "${version}"
+          # A higher version of the same package, to test an upgrade with.
+          # It is not published.
+          sh .github/scripts/apk-build.sh dist apk-newer 99.0.0 x86_64
+      - name: Install in alpine, then start, restart, kill, upgrade and remove
+        run: |
+          docker run --rm -v "$PWD/apk:/opt/apk:ro" -v "$PWD/apk-newer:/opt/apk-newer:ro" \
+            -v "$PWD/.github/scripts:/opt/ci:ro" alpine sh /opt/ci/openrc-test.sh apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: seekgo-apk
+          path: apk/
+          if-no-files-found: error
+          retention-days: 7
 
   image:
     name: container image, linux/amd64 and linux/arm64
@@ -292,7 +335,7 @@ jobs:
 
   release:
     name: publish the dev pre-release
-    needs: [base, test, build, smoke, scripts, service-openrc, service-systemd, image]
+    needs: [base, test, build, smoke, scripts, service-openrc, service-systemd, apk, image]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -310,6 +353,10 @@ jobs:
           pattern: seekgo-linux-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: seekgo-apk
+          path: dist
       - run: cp deploy/install.sh dist/install.sh
       - name: Replace the rolling dev pre-release
         env:
@@ -342,6 +389,16 @@ jobs:
           wget ${base}/install.sh
           sh install.sh seekgo-linux-\$ARCH
           \`\`\`
+
+          On Alpine there is also a package, as root. It is not signed and does not come from Alpine's repositories, so apk needs \`--allow-untrusted\`:
+
+          \`\`\`sh
+          wget ${base}/seekgo-\$(uname -m).apk ${base}/seekgo-\$(uname -m).apk.sha256
+          sha256sum -c seekgo-\$(uname -m).apk.sha256
+          apk add --allow-untrusted ./seekgo-\$(uname -m).apk
+          \`\`\`
+
+          The container image is \`ghcr.io/${GH_REPO}:dev\`.
           EOF
           gh release delete dev --cleanup-tag --yes || true
           gh release create dev dist/* --prerelease --latest=false \
