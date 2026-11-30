@@ -134,7 +134,7 @@ else
 		{ cat /tmp/apk-up.log; exit 1; }
 	cat /tmp/apk-up.log
 	grep -q 'rc-service seekgo restart' /tmp/apk-up.log
-	apk list -I seekgo | grep -q '^seekgo-99\.0\.0-r0 '
+	apk list -I seekgo | grep -q '^seekgo-9999\.0\.0-r0 '
 	test "$(sha256sum "$CONF")" = "$sum"
 	test "$(pidof seekgo)" = "$pid3"
 	ls -l /etc/seekgo
