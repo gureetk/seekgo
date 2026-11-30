@@ -57,7 +57,7 @@ import (
 // The run sets no memory target: it fails when a search does, not on a
 // figure. Run it with -v to see the figures:
 //
-//	go test -count=1 -v -run '^TestMeasure$' ./internal/server
+//	SEEKGO_MEASURE=1 go test -count=1 -v -run '^TestMeasure$' ./internal/server
 //
 // Under the race detector the figures are several times the real ones, so
 // the run is shorter there and says so.
@@ -71,12 +71,7 @@ const (
 )
 
 func TestMeasure(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the measuring run reads /proc")
-	}
-	if testing.Short() {
-		t.Skip("the measuring run is skipped with -short")
-	}
+	measure.SkipUnlessAsked(t)
 	fake := newFakeEngines(t)
 	runs := []struct {
 		name string

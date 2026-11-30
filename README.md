@@ -472,10 +472,11 @@ With `GOGC=50` and `GOMEMLIMIT=40MiB` in the service's environment, the
 same run stays at 40 MB after 100 searches and peaks at 48 MB, and each
 search takes about a third longer. Neither is set by default.
 
-To repeat the run (it needs Go and asks no engine):
+To repeat the run (it needs Go and asks no engine; a plain `go test`
+skips it):
 
 ```sh
-go test -count=1 -v -run '^TestMeasure$' ./cmd/seekgo ./internal/server ./internal/imgproxy
+sh .github/scripts/measure-run.sh
 ```
 
 On the host where the service runs, as root, `scripts/measure.sh` prints
