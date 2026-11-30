@@ -8,7 +8,8 @@
 #
 # Without an argument it looks for seekgo-linux-ARCH, then seekgo, next to
 # this script. It keeps an existing /etc/seekgo/config.toml, and restarts
-# the service if it was running. Otherwise it does not start it.
+# the service if it was running. Otherwise it does not start it. A new config
+# gets a random server.secret: 32 bytes from /dev/urandom, as 64 hex digits.
 #
 # The service files below are copies of those in deploy/. CI checks that
 # they match.
@@ -97,6 +98,10 @@ chmod 0755 "$CONF_DIR"
 if [ -e "$CONF" ]; then
 	say "kept existing $CONF"
 else
+	# The config holds a secret from the first byte: no one but root may
+	# read it while it is written.
+	old_umask=$(umask)
+	umask 077
 	cat >"$CONF" <<'EOF_CONFIG'
 # Seekgo config. Every key is optional: built-in defaults apply to the rest.
 # Each key below is set to its default.
@@ -243,9 +248,17 @@ images_burst = 300
 # does not count; one that finds no free place waits 2 s, then gets 503.
 concurrent = 8
 EOF_CONFIG
+	secret=$(od -An -v -tx1 -N32 /dev/urandom | tr -d ' \n')
+	case $secret in
+	*[!0-9a-f]* | '') die "could not make a server secret" ;;
+	esac
+	[ "${#secret}" -eq 64 ] || die "could not make a server secret"
+	sed -i "s/^secret = \"\"\$/secret = \"$secret\"/" "$CONF"
+	grep -q "^secret = \"$secret\"\$" "$CONF" || die "could not write the server secret to $CONF"
+	umask "$old_umask"
 	chown "root:$USER_NAME" "$CONF"
 	chmod 0640 "$CONF"
-	say "wrote $CONF"
+	say "wrote $CONF, with a random server.secret"
 fi
 "$BIN_DIR/seekgo" -config "$CONF" -check-config >/dev/null ||
 	die "$CONF is not valid; fix it and run install.sh again"
