@@ -122,7 +122,14 @@ type APIConfig struct {
 	// Enabled turns on format=json on /search. Off, it answers 403, as
 	// SearXNG does until its JSON format is enabled.
 	Enabled bool `toml:"enabled"`
+	// Key, when set, must come with every format=json request: as
+	// Authorization: Bearer <key>, as X-API-Key: <key>, or as an api_key
+	// field in a POST body, never in the URL. Empty means no key.
+	Key string `toml:"key"`
 }
+
+// MinSecretLen is the shortest server.secret and api.key, in characters.
+const MinSecretLen = 16
 
 // HealthConfig is the [health] section: when each kind of failure
 // suspends an engine, and for how long. Each is a table such as
@@ -396,6 +403,14 @@ var EnvOverrides = []EnvOverride{
 		c.API.Enabled = b
 		return err
 	}},
+	{"SEEKGO_API_KEY", "api.key", func(c *Config, v string) error {
+		c.API.Key = v
+		return nil
+	}},
+	{"SEEKGO_INFOBOX_WIKIPEDIA_CONTACT", "infobox.wikipedia_contact", func(c *Config, v string) error {
+		c.Infobox.WikipediaContact = v
+		return nil
+	}},
 	{"SEEKGO_IMGPROXY_CACHE_DIR", "imgproxy.cache_dir", func(c *Config, v string) error {
 		c.Imgproxy.CacheDir = v
 		return nil
@@ -442,6 +457,18 @@ func (c *Config) Validate() error {
 	}
 	if _, err := c.TrustedProxyPrefixes(); err != nil {
 		add("server.trusted_proxies: %v", err)
+	}
+	// Neither message holds the value: it is a secret.
+	if c.Server.Secret != "" && utf8.RuneCountInString(c.Server.Secret) < MinSecretLen {
+		add("server.secret: shorter than %d characters; leave it empty for a random key at each start", MinSecretLen)
+	}
+	if k := c.API.Key; k != "" {
+		if utf8.RuneCountInString(k) < MinSecretLen {
+			add("api.key: shorter than %d characters", MinSecretLen)
+		}
+		if !printableASCII(k) {
+			add("api.key: use printable ASCII without spaces, so that it fits in a header")
+		}
 	}
 	if !slices.Contains([]string{"debug", "info", "warn", "error"}, c.Server.LogLevel) {
 		add("server.log_level %q: want debug, info, warn or error", c.Server.LogLevel)
@@ -523,6 +550,16 @@ func (c *Config) Validate() error {
 
 func validClient(s string) bool { return s == "plain" || s == "full" }
 
+// printableASCII reports whether s holds only the characters ! to ~.
+func printableASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '!' || s[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
+
 func checkListen(addr string) error {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -573,11 +610,14 @@ func ParseRate(s string) (int, time.Duration, error) {
 }
 
 // Effective renders the config as TOML for -check-config, with the secret
-// redacted.
+// and the API key redacted.
 func (c *Config) Effective() ([]byte, error) {
 	cp := *c
 	if cp.Server.Secret != "" {
 		cp.Server.Secret = "<redacted>"
+	}
+	if cp.API.Key != "" {
+		cp.API.Key = "<redacted>"
 	}
 	if u, err := netx.ParseProxy(cp.Outbound.Proxy); err == nil && u != nil {
 		cp.Outbound.Proxy = u.Redacted()

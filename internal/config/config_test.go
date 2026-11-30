@@ -184,7 +184,7 @@ func TestEnvOverrides(t *testing.T) {
 	cfg, _, err := Load(p, envMap(map[string]string{
 		"SEEKGO_LISTEN":             "0.0.0.0:8087",
 		"SEEKGO_TRUSTED_PROXIES":    "10.0.0.1, 192.168.0.0/16",
-		"SEEKGO_SECRET":             "s3cret",
+		"SEEKGO_SECRET":             "s3cret-s3cret-s3cret",
 		"SEEKGO_LOG_LEVEL":          "debug",
 		"SEEKGO_LOG_QUERIES":        "true",
 		"SEEKGO_SEARCH_TIMEOUT":     "3s",
@@ -195,7 +195,7 @@ func TestEnvOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := cfg.Server
-	if s.Listen != "0.0.0.0:8087" || s.Secret != "s3cret" || s.LogLevel != "debug" || !s.LogQueries {
+	if s.Listen != "0.0.0.0:8087" || s.Secret != "s3cret-s3cret-s3cret" || s.LogLevel != "debug" || !s.LogQueries {
 		t.Errorf("server = %+v", s)
 	}
 	if !reflect.DeepEqual(s.TrustedProxies, []string{"10.0.0.1", "192.168.0.0/16"}) {
@@ -412,5 +412,74 @@ func TestInfoboxValidation(t *testing.T) {
 	c.Infobox.WikipediaContact = strings.Repeat("é", MaxContactLen)
 	if err := c.Validate(); err != nil {
 		t.Errorf("a contact of %d characters is refused: %v", MaxContactLen, err)
+	}
+}
+
+func TestSecretAndKeyLength(t *testing.T) {
+	long := "0123456789abcdef"
+	for _, tc := range []struct {
+		name    string
+		mutate  func(*Config)
+		wantErr string
+	}{
+		{"defaults", func(*Config) {}, ""},
+		{"secret of 16", func(c *Config) { c.Server.Secret = long }, ""},
+		{"secret of 15", func(c *Config) { c.Server.Secret = long[:15] }, "server.secret: shorter than 16"},
+		{"key of 16", func(c *Config) { c.API.Key = long }, ""},
+		{"key of 15", func(c *Config) { c.API.Key = long[:15] }, "api.key: shorter than 16"},
+		{"key with a space", func(c *Config) { c.API.Key = long + " x" }, "api.key: use printable ASCII"},
+		{"key with a newline", func(c *Config) { c.API.Key = long + "\n" }, "api.key: use printable ASCII"},
+		{"key not ASCII", func(c *Config) { c.API.Key = long + "é" }, "api.key: use printable ASCII"},
+	} {
+		c := Defaults()
+		tc.mutate(c)
+		err := c.Validate()
+		switch {
+		case tc.wantErr == "" && err != nil:
+			t.Errorf("%s: %v", tc.name, err)
+		case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+			t.Errorf("%s: error %v, want %q", tc.name, err, tc.wantErr)
+		case err != nil && (strings.Contains(err.Error(), long[:15])):
+			t.Errorf("%s: the error shows the value: %v", tc.name, err)
+		}
+	}
+}
+
+func TestKeyAndContactOverrides(t *testing.T) {
+	cfg, _, err := Load("", envMap(map[string]string{
+		"SEEKGO_API_KEY":                   "0123456789abcdef-env",
+		"SEEKGO_INFOBOX_WIKIPEDIA_CONTACT": "admin@example.org",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.API.Key != "0123456789abcdef-env" || cfg.Infobox.WikipediaContact != "admin@example.org" {
+		t.Errorf("api %+v, infobox %+v", cfg.API, cfg.Infobox)
+	}
+	p := writeFile(t, t.TempDir(), "c.toml", "[api]\nkey = \"from-the-file-0123456789\"\n[infobox]\nwikipedia_contact = \"file@example.org\"\n")
+	cfg, _, err = Load(p, envMap(map[string]string{"SEEKGO_API_KEY": "0123456789abcdef-env"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.API.Key != "0123456789abcdef-env" || cfg.Infobox.WikipediaContact != "file@example.org" {
+		t.Errorf("the variable does not win: api %+v, infobox %+v", cfg.API, cfg.Infobox)
+	}
+	if _, _, err := Load("", envMap(map[string]string{"SEEKGO_API_KEY": "zq9x"})); err == nil || strings.Contains(err.Error(), "zq9x") {
+		t.Errorf("a short SEEKGO_API_KEY: %v", err)
+	}
+	if _, _, err := Load("", envMap(map[string]string{"SEEKGO_SECRET": "zq9y"})); err == nil || strings.Contains(err.Error(), "zq9y") {
+		t.Errorf("a short SEEKGO_SECRET: %v", err)
+	}
+}
+
+func TestEffectiveRedactsKey(t *testing.T) {
+	c := Defaults()
+	c.API.Key = "the-api-key-0123456789"
+	out, err := c.Effective()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "the-api-key") || !strings.Contains(string(out), `key = "<redacted>"`) {
+		t.Errorf("key not redacted:\n%s", out)
 	}
 }

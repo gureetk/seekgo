@@ -135,6 +135,8 @@ Environment variables override the file, and `-listen` overrides both:
 | `SEEKGO_OUTBOUND_PROXY` | `outbound.proxy` |
 | `SEEKGO_IMGPROXY_CACHE_DIR` | `imgproxy.cache_dir` |
 | `SEEKGO_API_ENABLED` | `api.enabled` |
+| `SEEKGO_API_KEY` | `api.key` |
+| `SEEKGO_INFOBOX_WIKIPEDIA_CONTACT` | `infobox.wikipedia_contact` |
 
 Proxied thumbnails are cached on disk in the `img` subdirectory of
 `imgproxy.cache_dir` (default `/var/cache/seekgo`) for 7 days, up to 200 MB,
