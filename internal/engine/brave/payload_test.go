@@ -152,10 +152,8 @@ func TestPayloadSizeCap(t *testing.T) {
 
 func TestPayloadFixtures(t *testing.T) {
 	for name, want := range map[string]int{
-		"web_results.full-h3.html": 20,
-		"web_page2.full-h3.html":   20,
-		// The made-up words still drew 20 results.
-		"web_none.full-h3.html": 20,
+		"images_results.full-h3.html": 200,
+		"images_none.full-h3.html":    0,
 	} {
 		_, page := enginetest.Fixture(t, Name, name)
 		data, err := Payload(page)
@@ -169,22 +167,65 @@ func TestPayloadFixtures(t *testing.T) {
 		if q, _ := Path(data, 0, "data", "query"); q == nil {
 			t.Errorf("%s: element 0 has no query", name)
 		}
-		r, ok := Path(data, 1, "data", "body", "response", "web", "results")
+		r, ok := Path(data, 1, "data", "body", "response", "results")
 		if a, _ := r.([]any); !ok || len(a) != want {
-			t.Errorf("%s: %d web results, want %d", name, len(a), want)
+			t.Errorf("%s: %d image results, want %d", name, len(a), want)
 		}
 		if d := height(data); d > 16 {
 			t.Errorf("%s: nested %d deep", name, d)
 		}
 	}
+	// The image results are one function with over a hundred parameters.
+	_, page := enginetest.Fixture(t, Name, "images_results.full-h3.html")
+	data, _ := Payload(page)
+	first, _ := Path(data, 1, "data", "body", "response", "results", 0)
+	for _, k := range []string{"url", "title"} {
+		if s, _ := Path(first, k); s == nil {
+			t.Errorf("first image result has no %s", k)
+		}
+	}
 	// Brave's block page has a payload too, with a challenge set.
-	_, page := enginetest.Fixture(t, Name, "web.plain.html")
+	_, page = enginetest.Fixture(t, Name, "web.plain.html")
 	data, err := Payload(page)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := Path(data, 2, "data", "challengeSet", "tokens"); !ok {
 		t.Error("block page: no challengeSet")
+	}
+}
+
+// A page written here, in the shape of Brave's: a script that passes the
+// payload to kit.start, its elements wrapped in functions or not.
+func TestPayloadInPage(t *testing.T) {
+	page := []byte(`<html><body><script>
+		kit.start(app, element, {
+			node_ids: [0, 40],
+			data: [(function(a,b){return {type:"data",data:{query:a,lang:b,flags:[]}}}("rust","en")),null,` +
+		`(function(a,b,c){return {type:"data",data:{body:{response:{results:[{title:a,url:b,age:void 0},{title:c,url:b}]}},noResults:!1}}})` +
+		`("A <b>x</b>","https://a.example/","B")],
+			form: null,
+			error: null
+		});
+	</script></body></html>`)
+	data, err := Payload(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) != 3 || data[1] != nil {
+		t.Fatalf("got %#v", data)
+	}
+	if q, _ := Path(data, 0, "data", "query"); q != "rust" {
+		t.Errorf("query %v", q)
+	}
+	if u, _ := Path(data, 2, "data", "body", "response", "results", 1, "url"); u != "https://a.example/" {
+		t.Errorf("second url %v", u)
+	}
+	if n, ok := Path(data, 2, "data", "noResults"); !ok || n != false {
+		t.Errorf("noResults %v, %v", n, ok)
+	}
+	if age, ok := Path(data, 2, "data", "body", "response", "results", 0, "age"); !ok || age != nil {
+		t.Errorf("age %v, %v", age, ok)
 	}
 }
 
@@ -248,7 +289,7 @@ func FuzzParseLiteral(f *testing.F) {
 	} {
 		f.Add([]byte(s))
 	}
-	for _, name := range []string{"web_none.full-h3.html", "web.plain.html"} {
+	for _, name := range []string{"images_none.full-h3.html", "web.plain.html"} {
 		_, page := enginetest.Fixture(f, Name, name)
 		if i := bytes.Index(page, payloadMarker); i >= 0 {
 			// The first element, which is all of the payload's syntax
