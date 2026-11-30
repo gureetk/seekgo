@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package browser has the browser-like headers the request builders share.
+// Package browser has what the engines share: the browser-like headers of
+// their requests (this file), and finding the script that holds a page's
+// data (script.go).
 package browser
 
 import (

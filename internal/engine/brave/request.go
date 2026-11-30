@@ -4,12 +4,12 @@
 //
 // Brave web is not in this version. Since 2026-11-11 Brave encrypts every
 // web result link: a page fetched by a program holds only /go/v1/<token>
-// redirects, and a browser asks Brave for a key to each link. The web
-// request below stays for a later look, with the payload parser.
+// redirects, and a browser asks Brave for a key to each link. The engine
+// builds no web request; the payload parser, which the images page needs
+// too, would read a web page's data as well.
 package brave
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/gureetk/seekgo/internal/engine"
@@ -28,42 +28,18 @@ const (
 	HTTP3 = false
 )
 
-// MaxWebPages is the last web page asked for. SearXNG tested 9; further
-// pages return nothing and risk a bot flag.
-const MaxWebPages = 9
-
-const (
-	webURL    = "https://search.brave.com/search"
-	imagesURL = "https://search.brave.com/images"
-)
+const imagesURL = "https://search.brave.com/images"
 
 var safeNames = [...]string{engine.SafeOff: "off", engine.SafeModerate: "moderate", engine.SafeStrict: "strict"}
 
-// BuildRequest returns the request for q. Web pages after MaxWebPages and
-// images pages after the first give engine.ErrSkip.
+// BuildRequest returns the images request for q. A query that is not for
+// images, and an images page after the first, give engine.ErrSkip.
 func BuildRequest(q engine.Query) (*netx.Request, error) {
-	page := q.PageNumber()
-	var u string
-	switch {
-	case q.IsImages():
-		if page > 1 {
-			return nil, engine.ErrSkip
-		}
-		u = imagesURL + "?" + browser.Query("q", q.Text, "source", "web")
-	case q.Category == "" || q.Category == engine.Web:
-		if page > MaxWebPages {
-			return nil, engine.ErrSkip
-		}
-		pairs := []string{"q", q.Text, "source", "web"}
-		if page > 1 {
-			pairs = append(pairs, "offset", strconv.Itoa(page-1))
-		}
-		u = webURL + "?" + browser.Query(pairs...)
-	default:
+	if !q.IsImages() || q.PageNumber() > 1 {
 		return nil, engine.ErrSkip
 	}
 	return &netx.Request{
-		URL: u,
+		URL: imagesURL + "?" + browser.Query("q", q.Text, "source", "web"),
 		// The headers of a Firefox page request, to match the plain
 		// client's Firefox User-Agent, as Bing sends them.
 		Header:  browser.FirefoxNavigation(browser.AcceptLanguage(q.Language, q.Region)),
