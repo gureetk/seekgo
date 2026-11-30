@@ -370,6 +370,19 @@ func TestBuildEngines(t *testing.T) {
 	if err != nil || len(es4.order) != 0 {
 		t.Errorf("all disabled: %v, %v", es4.order, err)
 	}
+
+	// Startpage (M15) is off by default. Turned on, it is built too, after
+	// the engines that search.order names, on the plain client.
+	cfg = config.Defaults()
+	if cfg.Engines["startpage"].Enabled {
+		t.Error("startpage is on by default")
+	}
+	cfg.Engines["startpage"] = config.EngineConfig{Enabled: true, Weight: 1}
+	es5, err := buildEngines(cfg)
+	if err != nil || !reflect.DeepEqual(es5.order, append(want, "startpage")) || es5.client("startpage").Mode() != netx.ModePlain {
+		t.Errorf("startpage on: %v, %v", es5.order, err)
+	}
+	es5.close()
 }
 
 // warmEngine records Warm and its stop.

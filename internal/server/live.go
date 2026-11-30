@@ -16,6 +16,7 @@ import (
 	"github.com/gureetk/seekgo/internal/engine/brave"
 	"github.com/gureetk/seekgo/internal/engine/duckduckgo"
 	"github.com/gureetk/seekgo/internal/engine/mojeek"
+	"github.com/gureetk/seekgo/internal/engine/startpage"
 	"github.com/gureetk/seekgo/internal/health"
 	"github.com/gureetk/seekgo/internal/netx"
 	"github.com/gureetk/seekgo/internal/search"
@@ -29,6 +30,7 @@ var builtEngines = map[string]func() engine.Engine{
 	brave.Name:      func() engine.Engine { return brave.New() },
 	duckduckgo.Name: func() engine.Engine { return duckduckgo.New() },
 	mojeek.Name:     func() engine.Engine { return mojeek.New() },
+	startpage.Name:  func() engine.Engine { return startpage.New() },
 }
 
 // engineSet is the engines a server searches, with a netx client each.

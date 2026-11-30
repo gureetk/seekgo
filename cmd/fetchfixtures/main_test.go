@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/gureetk/seekgo/internal/engine/mojeek"
+	"github.com/gureetk/seekgo/internal/engine/startpage"
 	"github.com/gureetk/seekgo/internal/netx"
 	"github.com/gureetk/seekgo/internal/scrub"
 )
@@ -430,5 +431,74 @@ func TestProbeMojeekVerify(t *testing.T) {
 	}
 	if got := verifyVerdict(&netx.Response{StatusCode: 200, Body: []byte(`{"ok":true,"verified":false}`)}); got != "rejected" {
 		t.Errorf("rejected verify: %q", got)
+	}
+}
+
+// fakeStartpage answers Startpage's home page and search with the saved
+// pages, or the search with a redirect to its captcha page. No test reaches
+// the real site.
+type fakeStartpage struct {
+	t       *testing.T
+	home    []byte
+	results []byte
+	captcha bool
+}
+
+func (f fakeStartpage) Mode() string { return netx.ModePlain }
+func (f fakeStartpage) Do(_ context.Context, r *netx.Request) (*netx.Response, error) {
+	switch {
+	case r.Method == http.MethodGet && r.URL == startpage.Base+"/":
+		return &netx.Response{StatusCode: 200, Proto: "HTTP/2.0", URL: r.URL, Body: f.home}, nil
+	case r.Method == http.MethodPost && r.URL == startpage.Base+"/sp/search" && f.captcha:
+		return &netx.Response{StatusCode: 302, Proto: "HTTP/2.0", URL: r.URL, Header: http.Header{"Location": {"/sp/captcha?x=1"}}}, nil
+	case r.Method == http.MethodPost && r.URL == startpage.Base+"/sp/search":
+		if !strings.Contains(string(r.Body), "sc=") || r.Cookies[startpage.PreferencesCookie] == "" {
+			f.t.Errorf("search without sc or preferences: %s %v", r.Body, r.Cookies)
+		}
+		return &netx.Response{StatusCode: 200, Proto: "HTTP/2.0", URL: r.URL, Body: f.results}, nil
+	}
+	f.t.Errorf("unexpected request %s %s", r.Method, r.URL)
+	return nil, errors.New("unexpected request")
+}
+
+// Startpage's probe row runs the engine's own handshake in each mode, then
+// the search, and judges it by its markers.
+func TestProbeStartpage(t *testing.T) {
+	read := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join("..", "..", "testdata", "startpage", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	for _, c := range []struct {
+		site fakeStartpage
+		want string
+	}{
+		{fakeStartpage{t: t, home: read("home.plain.html"), results: read("web_results.plain.html")}, "* 200 h2 239 KB results"},
+		{fakeStartpage{t: t, home: read("home.plain.html"), results: read("web_none.plain.html")}, "* 200 h2 158 KB no results"},
+		{fakeStartpage{t: t, home: read("home.plain.html"), captcha: true}, "* captcha: redirected to /sp/captcha"},
+	} {
+		var out bytes.Buffer
+		cfg, err := parseFlags([]string{"-engine", "startpage", "-delay", "0", "-no-ip-lookup", "-probe"}, &out, &bytes.Buffer{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cl := &clients{made: map[mode]netx.Client{}, errs: map[mode]error{}}
+		for _, m := range modes {
+			cl.made[m] = c.site
+		}
+		if err := probe(context.Background(), cfg, cl); err != nil {
+			t.Fatal(err)
+		}
+		var row string
+		for _, l := range strings.Split(out.String(), "\n") {
+			if strings.HasPrefix(l, "startpage web") {
+				row = l
+			}
+		}
+		if !strings.Contains(row, c.want) {
+			t.Errorf("row %q, want %q, in:\n%s", row, c.want, out.String())
+		}
 	}
 }

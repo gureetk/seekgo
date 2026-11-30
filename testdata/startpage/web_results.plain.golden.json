@@ -1,0 +1,52 @@
+[
+  {
+    "url": "https://rust-lang.org/",
+    "title": "Rust Programming Language",
+    "snippet": "Rust is blazingly fast and memory-efficient: with no runtime or garbage collector, it can power performance-critical services, run on embedded devices, and ..."
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+    "title": "Rust (programming language) - Wikipedia",
+    "snippet": "Rust is a general-purpose programming language that emphasizes performance, type safety, concurrency, and memory safety. Rust supports multiple programming ..."
+  },
+  {
+    "url": "https://rust-lang.org/learn/",
+    "title": "Learn Rust - Rust Programming Language",
+    "snippet": "Affectionately nicknamed “the book,” The Rust Programming Language will give you an overview of the language from first principles."
+  },
+  {
+    "url": "https://www.w3schools.com/rust/",
+    "title": "Rust Tutorial - W3Schools",
+    "snippet": "Rust is a popular programming language used to build everything from web servers to game engines. Rust is known for being very fast, and is similar to C and C++ ..."
+  },
+  {
+    "url": "https://www.reddit.com/r/learnrust/comments/1binxlv/rust_a_living_hell_the_perspective_from_a/",
+    "title": "Rust - A Living Hell - The Perspective From A Programmer Of 30 Years",
+    "snippet": "Mar 19, 2024 ... That means an idiomatic Rust program is less likely to have runtime surprises but it can also stop you from doing something that \"will be fine ..."
+  },
+  {
+    "url": "https://www.coursera.org/articles/rust-programming-language",
+    "title": "Rust Programming Language: What It Is, How It Works, and Why ...",
+    "snippet": "Oct 13, 2026 ... Rust is a newer programming language introduced in 2010 to change how developers handle memory safety, concurrency, and speed. Rust use cases ..."
+  },
+  {
+    "url": "https://web.mit.edu/rust-lang_v1.25/arch/amd64_ubuntu1404/share/doc/rust/html/book/second-edition/ch01-00-introduction.html",
+    "title": "Introduction - The Rust Programming Language - MIT",
+    "snippet": "Rust is a programming language that helps you write faster, more reliable software. High-level ergonomics and low-level control are often at odds with each ..."
+  },
+  {
+    "url": "https://www.youtube.com/watch?v=AiIsdA2i_7o",
+    "title": "All the Rust Programming Language features - YouTube",
+    "snippet": "Oct 31, 2024 ... In this video, I compress in 4 minutes most of the powerful features in the Rust programming language. #programming #rust The Rust series is ..."
+  },
+  {
+    "url": "https://rust-book.cs.brown.edu/",
+    "title": "The Rust Programming Language: What's Different About This Book?",
+    "snippet": "This book introduces mechanics for you to actively engage with Rust while learning. First, you'll see quizzes like the one below. Try it out by clicking “Start” ..."
+  },
+  {
+    "url": "https://medium.com/codex/rust-101-everything-you-need-to-know-about-rust-f3dd0ae99f4c",
+    "title": "Rust 101 — Everything you need to know about Rust - Medium",
+    "snippet": "Feb 24, 2023 ... Rust is a programming language that is built to be fast, secure, reliable and supposedly easier to program. Rust was, on the contrary, not built ..."
+  }
+]
