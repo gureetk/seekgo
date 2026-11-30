@@ -5,6 +5,7 @@ package startpage
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/gureetk/seekgo/internal/engine"
@@ -56,8 +57,18 @@ func TestSearchRequest(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, got, v)
 		}
 	}
-	if r.Cookies[PreferencesCookie] != Preferences {
+	if r.Cookies[PreferencesCookie] != Preferences("none") {
 		t.Errorf("cookies %v", r.Cookies)
+	}
+	// The cookie's disable_family_filter is the search's qadf word.
+	for level, word := range map[int]string{engine.SafeOff: "none", engine.SafeModerate: "moderate", engine.SafeStrict: "heavy", 7: "moderate"} {
+		r, err := SearchRequest(engine.Query{Text: "x", SafeSearch: level}, "sc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(r.Body), "&qadf="+word+"&") || r.Cookies[PreferencesCookie] != Preferences(word) {
+			t.Errorf("safe search %d: body %s, cookie %s", level, r.Body, r.Cookies[PreferencesCookie])
+		}
 	}
 	h := HomeRequest()
 	if h.Method != http.MethodGet || h.URL != "https://www.startpage.com/" || !h.NoRedirects || h.Header.Get("Sec-Fetch-Site") != "none" {
@@ -66,12 +77,13 @@ func TestSearchRequest(t *testing.T) {
 }
 
 // The preferences cookie: pairs written key EEE value, joined by N1N, in
-// the order the director's tool sent them.
+// the order the director's tool sent them, with the search's qadf word in
+// disable_family_filter, as SearXNG writes it.
 func TestPreferences(t *testing.T) {
-	want := "date_timeEEEworldN1Ndisable_family_filterEEE0N1Ndisable_open_in_new_windowEEE0N1Nenable_post_methodEEE1" +
+	want := "date_timeEEEworldN1Ndisable_family_filterEEEheavyN1Ndisable_open_in_new_windowEEE0N1Nenable_post_methodEEE1" +
 		"N1Nenable_proxy_safety_suggestEEE1N1Nenable_stay_controlEEE1N1Ninstant_answersEEE1N1Nlang_homepageEEEs/device/en/" +
 		"N1Nnum_of_resultsEEE10N1NsuggestionsEEE1N1Nwt_unitEEEcelsiusN1NlanguageEEEenglishN1Nlanguage_uiEEEenglish"
-	if Preferences != want {
-		t.Errorf("Preferences =\n%s\nwant\n%s", Preferences, want)
+	if got := Preferences("heavy"); got != want {
+		t.Errorf("Preferences(heavy) =\n%s\nwant\n%s", got, want)
 	}
 }

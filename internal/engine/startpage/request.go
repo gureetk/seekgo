@@ -34,23 +34,28 @@ const (
 	captchaPath = "/sp/captcha"
 )
 
-// Preferences is the value of the preferences cookie: pairs written key +
-// EEE + value, joined by N1N, in the order the director's tool sent them.
-var Preferences = joinPreferences(
-	"date_time", "world",
-	"disable_family_filter", "0",
-	"disable_open_in_new_window", "0",
-	"enable_post_method", "1",
-	"enable_proxy_safety_suggest", "1",
-	"enable_stay_control", "1",
-	"instant_answers", "1",
-	"lang_homepage", "s/device/en/",
-	"num_of_results", "10",
-	"suggestions", "1",
-	"wt_unit", "celsius",
-	"language", "english",
-	"language_ui", "english",
-)
+// Preferences returns the value of the preferences cookie for a search
+// whose safe-search word (qadf) is qadf: pairs written key + EEE + value,
+// joined by N1N, in the order the director's tool sent them. As in
+// SearXNG's searx/engines/startpage.py (request), disable_family_filter
+// holds the same word as qadf: none, moderate or heavy.
+func Preferences(qadf string) string {
+	return joinPreferences(
+		"date_time", "world",
+		"disable_family_filter", qadf,
+		"disable_open_in_new_window", "0",
+		"enable_post_method", "1",
+		"enable_proxy_safety_suggest", "1",
+		"enable_stay_control", "1",
+		"instant_answers", "1",
+		"lang_homepage", "s/device/en/",
+		"num_of_results", "10",
+		"suggestions", "1",
+		"wt_unit", "celsius",
+		"language", "english",
+		"language_ui", "english",
+	)
+}
 
 func joinPreferences(pairs ...string) string {
 	var parts []string
@@ -63,11 +68,20 @@ func joinPreferences(pairs ...string) string {
 // PreferencesCookie is the name of the preferences cookie.
 const PreferencesCookie = "preferences"
 
-// safeSearch is the qadf value for each safe-search level.
+// safeSearch is the qadf word for each safe-search level, as in SearXNG's
+// searx/engines/startpage.py (safesearch_dict).
 var safeSearch = map[int]string{
 	engine.SafeOff:      "none",
 	engine.SafeModerate: "moderate",
 	engine.SafeStrict:   "heavy",
+}
+
+// qadf returns q's safe-search word. An unknown level counts as moderate.
+func qadf(q engine.Query) string {
+	if w, ok := safeSearch[q.SafeSearch]; ok {
+		return w
+	}
+	return safeSearch[engine.SafeModerate]
 }
 
 // navigation returns the headers of a page that Firefox opens from another
@@ -102,10 +116,6 @@ func SearchForm(q engine.Query, sc string) (string, error) {
 	if page > MaxPages {
 		return "", engine.ErrSkip
 	}
-	qadf, ok := safeSearch[q.SafeSearch]
-	if !ok {
-		qadf = safeSearch[engine.SafeModerate]
-	}
 	pairs := []string{
 		"query", q.Text,
 		"cat", "web",
@@ -115,7 +125,7 @@ func SearchForm(q engine.Query, sc string) (string, error) {
 		"abd", "1",
 		"abe", "1",
 		"qsr", "all",
-		"qadf", qadf,
+		"qadf", qadf(q),
 		"language", "english",
 		"lui", "english",
 		"segment", "startpage.udog",
@@ -127,7 +137,8 @@ func SearchForm(q engine.Query, sc string) (string, error) {
 }
 
 // SearchRequest returns the POST of a web search for q with the sc code. It
-// carries the preferences cookie; the handshake's cookies are added to it.
+// carries the preferences cookie for q's safe-search word; the handshake's
+// cookies are added to it.
 func SearchRequest(q engine.Query, sc string) (*netx.Request, error) {
 	form, err := SearchForm(q, sc)
 	if err != nil {
@@ -140,7 +151,7 @@ func SearchRequest(q engine.Query, sc string) (*netx.Request, error) {
 		Method:      http.MethodPost,
 		URL:         Base + searchPath,
 		Header:      h,
-		Cookies:     map[string]string{PreferencesCookie: Preferences},
+		Cookies:     map[string]string{PreferencesCookie: Preferences(qadf(q))},
 		Body:        []byte(form),
 		NoRedirects: true,
 	}, nil

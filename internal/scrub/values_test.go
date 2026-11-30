@@ -161,7 +161,15 @@ func TestOpaqueKinds(t *testing.T) {
 // _synthetic in the name) were never captured, so they are left out: the
 // made-up challenge needs its hex values as written. A failure names the
 // file and the byte offset only, because CI logs are as public as the repo.
+//
+// It is skipped under the race detector, where it takes about two minutes:
+// the scrubber runs nothing at the same time, so -race finds nothing here.
+// CI's base-set job ("base set (go.mod, Go 1.24), vet and test") runs it
+// with go test ./..., without -race.
 func TestRepoTestdataRescrub(t *testing.T) {
+	if raceEnabled {
+		t.Skip("skipped under -race; CI's base-set job runs it without -race")
+	}
 	root := filepath.Join("..", "..", "testdata")
 	var pages []Page
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

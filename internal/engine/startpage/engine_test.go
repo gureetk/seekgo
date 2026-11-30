@@ -177,17 +177,20 @@ func TestSearch(t *testing.T) {
 	if s.form.Get("sc") != sc || s.form.Get("query") != "rust programming" || s.form.Get("qadf") != "moderate" || s.form.Has("page") {
 		t.Errorf("search form %v", s.form)
 	}
-	if s.cookies[PreferencesCookie] != Preferences {
+	if s.cookies[PreferencesCookie] != Preferences("moderate") || !strings.Contains(s.cookies[PreferencesCookie], "disable_family_filterEEEmoderateN1N") {
 		t.Errorf("search cookies %v", s.cookies)
 	}
 	if s.header.Get("Origin") != f.url || s.header.Get("Referer") != f.url+"/" {
 		t.Errorf("Origin %q, Referer %q", s.header.Get("Origin"), s.header.Get("Referer"))
 	}
-	if _, err := search(t, e, engine.Query{Text: "rust programming", Page: 2}); err != nil {
+	// Page 2 with safe search off: the cookie is built for each search,
+	// with the search's own qadf word.
+	if _, err := search(t, e, engine.Query{Text: "rust programming", Page: 2, SafeSearch: engine.SafeOff}); err != nil {
 		t.Fatal(err)
 	}
-	if f.count("home") != 1 || f.last("search").form.Get("page") != "2" {
-		t.Errorf("home %d times, page %q", f.count("home"), f.last("search").form.Get("page"))
+	s = f.last("search")
+	if f.count("home") != 1 || s.form.Get("page") != "2" || s.form.Get("qadf") != "none" || s.cookies[PreferencesCookie] != Preferences("none") {
+		t.Errorf("home %d times, page %q, qadf %q, cookie %q", f.count("home"), s.form.Get("page"), s.form.Get("qadf"), s.cookies[PreferencesCookie])
 	}
 }
 
