@@ -50,11 +50,6 @@ func AcceptLanguage(lang, region string) string {
 	return lang + "-" + region + "," + lang + ";q=0.5"
 }
 
-// ChromeAcceptLanguage is the same in Chrome's style, with q=0.9.
-func ChromeAcceptLanguage(lang, region string) string {
-	return strings.Replace(AcceptLanguage(lang, region), ";q=0.5", ";q=0.9", 1)
-}
-
 // Query builds a query string with its parameters in the given order, as
 // browsers send them (url.Values would sort them). Pairs are key, value.
 func Query(pairs ...string) string {
