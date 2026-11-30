@@ -14,6 +14,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 
 	"github.com/gureetk/seekgo/internal/engine"
+	"github.com/gureetk/seekgo/internal/engine/internal/browser"
 )
 
 // The parsers, from the saved pages in testdata/startpage (M15 brief): the
@@ -23,7 +24,7 @@ import (
 // and extras. An empty search has a mainline entry whose display_type
 // starts with notice-noresults (notice-noresults-empty in web_none).
 
-// appSerpWeb comes right before the page data.
+// appSerpWeb comes right before the page data, in a script of the page.
 const appSerpWeb = "React.createElement(UIStartpage.AppSerpWeb, "
 
 const (
@@ -94,12 +95,19 @@ func ParseWeb(body []byte) ([]engine.Result, error) {
 
 // objectAfter returns the JSON object that starts right after marker,
 // read by matching braces outside strings.
-func objectAfter(body []byte, marker string) ([]byte, bool) {
-	i := bytes.Index(body, []byte(marker))
-	if i < 0 {
+//
+// The marker is looked for in the page's script elements only, and in the
+// first script that holds it at its first place there: the page repeats
+// the search text in the fields of its forms, where the marker's text can
+// stand as it is (see browser.ScriptFrom). The scripts repeat the search
+// text too, but as a URL writes it, with %20 for the marker's space, and
+// in the page data, which comes after the marker.
+func objectAfter(page []byte, marker string) ([]byte, bool) {
+	body, ok := browser.ScriptFrom(page, []byte(marker))
+	if !ok {
 		return nil, false
 	}
-	start := i + len(marker)
+	start := len(marker)
 	if start >= len(body) || body[start] != '{' {
 		return nil, false
 	}
