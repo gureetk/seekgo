@@ -427,6 +427,54 @@ parameters win over the cookie, and `format=json` never reads it.
 - **Infoboxes off** draws no box and sends nothing to Wikipedia for that
   visitor's searches.
 
+## Memory and speed
+
+These figures are from the measuring run, on 2026-11-30: the whole server
+with all five engines on, answering from the saved pages in `testdata/`
+through a local stand-in for each engine's host, on Go 1.24 and amd64. No
+real engine and no real picture host was asked, so read them as the
+server's own cost. `scripts/measure.sh` gets the figures for your host.
+
+| What | Figure |
+| --- | --- |
+| Binary (the `dev` build of `857d30d`) | 11.2 MB for amd64, 10.5 MB for arm64 |
+| Start, up to the first answer on `/healthz` | 12 ms |
+| Memory after the start (`VmRSS`) | 15 MB |
+| After 100 searches, web and images in turn | 44 MB, with a peak (`VmHWM`) of 45 MB |
+| With 5 image searches at once | a peak of 54 to 58 MB |
+| After a garbage collection | 34 MB, of which 15 MB is heap in use |
+| One search, start to finish | 12 ms |
+| One cached page of web results (23 results) | 11 KB |
+| One cached page of image results (234 pictures) | 153 KB |
+| 500 cached pages of image results | 78 MB of heap, 115 MB resident |
+| The image proxy with 8 pictures of 5 MB in flight, its limits | about 100 MB more while they last |
+
+With `GOGC=50` and `GOMEMLIMIT=40MiB` in the service's environment, the
+same run stays at 40 MB after 100 searches and peaks at 48 MB, and each
+search takes about a third longer. Neither is set by default.
+
+To repeat the run (it needs Go and asks no engine):
+
+```sh
+go test -count=1 -v -run '^TestMeasure$' ./cmd/seekgo ./internal/server ./internal/imgproxy
+```
+
+On the host where the service runs, as root, `scripts/measure.sh` prints
+the binary's size, the service's `VmRSS` and `VmHWM` before and after 10
+real searches (web and images in turn, 5 seconds apart), and then loads
+every picture of one image page through `/img`, 6 at a time, and prints
+how long that took and how many failed. It needs `curl`. It is gentle on
+purpose: the searches go to real engines from your address.
+
+```sh
+wget https://raw.githubusercontent.com/gureetk/seekgo/main/scripts/measure.sh
+sh measure.sh                       # the service at http://127.0.0.1:8087
+sh measure.sh http://127.0.0.1:8087 "your own" "search texts"
+```
+
+A second run with the same texts is answered from the caches, so give
+other texts to measure again.
+
 ## Licence
 
 AGPL-3.0-or-later. See [LICENSE](LICENSE).

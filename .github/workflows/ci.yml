@@ -34,6 +34,8 @@ jobs:
           if [ -n "$missing" ]; then echo "Missing SPDX header:"; echo "$missing"; exit 1; fi
       - run: go vet ./...
       - run: go test ./...
+      - name: Measuring run, for its figures (no engine is asked)
+        run: sh .github/scripts/measure-run.sh
 
   test:
     name: release set, vet, test -race, govulncheck
@@ -66,6 +68,10 @@ jobs:
           set -o pipefail
           go test -count=1 -v ./internal/netx/full/ | tee full.log
           if grep -q -- '--- SKIP' full.log; then echo "full client tests were skipped"; exit 1; fi
+      - name: Measuring run without -race, for its figures (no engine is asked)
+        env:
+          GOFLAGS: -modfile=go.release.mod
+        run: sh .github/scripts/measure-run.sh
       - name: govulncheck
         # govulncheck runs go commands outside the module too, where
         # -modfile is an error, so scan this disposable checkout with the
@@ -199,6 +205,12 @@ jobs:
           shellcheck -s sh -e SC2034 deploy/seekgo.initd
       - name: scripts/smoke.sh against a local stub (no live engine)
         run: sh .github/scripts/smoke-script-test.sh
+      - name: scripts/measure.sh against a local stub (no live engine)
+        run: sh .github/scripts/measure-script-test.sh
+      - name: The same in Alpine, with BusyBox's shell and tools
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src alpine sh -c \
+            'apk add --no-cache curl python3 >/dev/null && sh .github/scripts/measure-script-test.sh'
       - name: install.sh matches deploy/
         run: sh deploy/check-install-sync.sh
       - name: scripts/ref_probe.py compiles
