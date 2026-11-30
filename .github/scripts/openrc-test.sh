@@ -1,8 +1,23 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# CI: run inside an alpine container with the release files in /opt/dist.
-# Installs Seekgo with install.sh and drives the OpenRC service.
+# CI: run inside an alpine container. Installs Seekgo and drives the OpenRC
+# service. The first argument says how Seekgo is installed:
+#
+#   install.sh  (default) with /opt/dist/install.sh and /opt/dist/seekgo-linux-amd64
+#   apk         with /opt/apk/seekgo-x86_64.apk, and /opt/apk-newer/seekgo-x86_64.apk
+#               (a higher version of the same package, for the upgrade)
 set -eux
+
+mode=${1:-install.sh}
+case $mode in
+install.sh) BIN=/usr/local/bin/seekgo ;;
+apk) BIN=/usr/bin/seekgo ;;
+*)
+	echo "usage: $0 [install.sh|apk]" >&2
+	exit 2
+	;;
+esac
+CONF=/etc/seekgo/config.toml
 
 # CI never talks to a search engine: every binary started here sends
 # engine requests to a proxy on a closed port, so Mojeek's handshake at
@@ -31,10 +46,41 @@ healthy() {
 	return 1
 }
 
-sh /opt/dist/install.sh /opt/dist/seekgo-linux-amd64
-test -L /etc/runlevels/default/seekgo
-test "$(stat -c %U:%G /etc/seekgo/config.toml)" = root:seekgo
-test "$(stat -c %U /var/log/seekgo)" = seekgo
+secret_of() { sed -n 's/^secret = "\(.*\)"$/\1/p' "$CONF"; }
+
+if [ "$mode" = install.sh ]; then
+	sh /opt/dist/install.sh /opt/dist/seekgo-linux-amd64
+	test -L /etc/runlevels/default/seekgo
+else
+	(cd /opt/apk && sha256sum -c seekgo-x86_64.apk.sha256)
+	# The package does not come from Alpine's repositories and is not signed.
+	apk add --no-cache --allow-untrusted /opt/apk/seekgo-x86_64.apk >/tmp/apk-add.log 2>&1 ||
+		{ cat /tmp/apk-add.log; exit 1; }
+	cat /tmp/apk-add.log
+	# It says how to enable and start the service, and does neither.
+	grep -q 'rc-update add seekgo default' /tmp/apk-add.log
+	grep -q 'rc-service seekgo start' /tmp/apk-add.log
+	test ! -e /etc/runlevels/default/seekgo
+	if rc-service seekgo status >/dev/null 2>&1; then
+		echo "the package started the service" >&2
+		exit 1
+	fi
+	rc-update add seekgo default
+	test -L /etc/runlevels/default/seekgo
+fi
+"$BIN" -version
+test "$(stat -c %U:%G "$CONF")" = root:seekgo
+test "$(stat -c %a "$CONF")" = 640
+test "$(stat -c %U:%G /var/log/seekgo)" = seekgo:seekgo
+test "$(stat -c %a /var/log/seekgo)" = 750
+test "$(stat -c %U:%G /var/cache/seekgo)" = seekgo:seekgo
+test "$(stat -c %a /var/cache/seekgo)" = 750
+# A new config holds a random secret of 64 hex digits, once.
+grep -Eq '^secret = "[0-9a-f]{64}"$' "$CONF"
+test "$(grep -c '^secret = ' "$CONF")" = 1
+secret=$(secret_of)
+test "${#secret}" = 64
+"$BIN" -config "$CONF" -check-config >/dev/null
 
 # Before the service first starts (see the top).
 echo "export SEEKGO_OUTBOUND_PROXY=$SEEKGO_OUTBOUND_PROXY" >/etc/conf.d/seekgo
@@ -55,7 +101,7 @@ until grep 'msg="engine handshake failed" engine=mojeek' /var/log/seekgo/seekgo.
 	fi
 	sleep 1
 done
-/usr/local/bin/seekgo -config /etc/seekgo/config.toml -healthcheck
+"$BIN" -config "$CONF" -healthcheck
 
 pid1=$(pidof seekgo)
 rc-service seekgo restart
@@ -69,13 +115,36 @@ sleep 2
 healthy
 test "$(pidof seekgo)" != "$pid2"
 
-# Running install.sh again keeps the config and restarts the service.
-echo '# kept' >>/etc/seekgo/config.toml
-pid3=$(pidof seekgo)
-sh /opt/dist/install.sh /opt/dist/seekgo-linux-amd64
-healthy
-test "$(pidof seekgo)" != "$pid3"
-grep -q '^# kept' /etc/seekgo/config.toml
+echo '# kept' >>"$CONF"
+if [ "$mode" = install.sh ]; then
+	# Running install.sh again keeps the config and restarts the service.
+	pid3=$(pidof seekgo)
+	sh /opt/dist/install.sh /opt/dist/seekgo-linux-amd64
+	healthy
+	test "$(pidof seekgo)" != "$pid3"
+else
+	sum=$(sha256sum "$CONF")
+	# The same package a second time changes nothing.
+	apk add --no-cache --allow-untrusted /opt/apk/seekgo-x86_64.apk
+	test "$(sha256sum "$CONF")" = "$sum"
+	# An upgrade keeps the config and its secret, and leaves the running
+	# service alone, with a word about restarting it.
+	pid3=$(pidof seekgo)
+	apk add --no-cache --allow-untrusted /opt/apk-newer/seekgo-x86_64.apk >/tmp/apk-up.log 2>&1 ||
+		{ cat /tmp/apk-up.log; exit 1; }
+	cat /tmp/apk-up.log
+	grep -q 'rc-service seekgo restart' /tmp/apk-up.log
+	apk list -I seekgo | grep -q '^seekgo-99\.0\.0-r0 '
+	test "$(sha256sum "$CONF")" = "$sum"
+	test "$(pidof seekgo)" = "$pid3"
+	ls -l /etc/seekgo
+	rc-service seekgo restart
+	healthy
+fi
+grep -q '^# kept' "$CONF"
+test "$(secret_of)" = "$secret"
+test "$(stat -c %U:%G "$CONF")" = root:seekgo
+test "$(stat -c %a "$CONF")" = 640
 
 rc-service seekgo stop
 if pidof seekgo; then
@@ -84,4 +153,24 @@ if pidof seekgo; then
 fi
 grep -q 'seekgo started' /var/log/seekgo/seekgo.log
 cat /var/log/seekgo/seekgo.log
-echo "OpenRC service test passed"
+
+if [ "$mode" = apk ]; then
+	# Removing the package while it runs stops the service and takes it out
+	# of the runlevel. The config, with its secret, stays.
+	rc-service seekgo start
+	healthy
+	apk del seekgo
+	if pidof seekgo; then
+		echo "still running after apk del" >&2
+		exit 1
+	fi
+	test ! -e /etc/runlevels/default/seekgo
+	test ! -e "$BIN"
+	test ! -e /etc/init.d/seekgo
+	test "$(secret_of)" = "$secret"
+	grep -q '^# kept' "$CONF"
+	# Installing it again does not write another secret.
+	apk add --no-cache --allow-untrusted /opt/apk/seekgo-x86_64.apk
+	test "$(secret_of)" = "$secret"
+fi
+echo "OpenRC service test passed ($mode)"
