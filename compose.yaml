@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Seekgo from the published image. Nothing is built on the host.
+#
+#   podman compose up -d        (or: docker compose up -d)
+#   curl http://127.0.0.1:8087/healthz
+#
+# Upgrade:  podman compose pull && podman compose up -d
+# Remove:   podman compose down       (add -v to delete the image cache too)
+#
+# The image tag comes from SEEKGO_IMAGE. Without it, this is the latest
+# release. To pin a version or to try the rolling test build of main:
+#
+#   SEEKGO_IMAGE=ghcr.io/gureetk/seekgo:dev podman compose up -d
+
+services:
+  seekgo:
+    image: ${SEEKGO_IMAGE:-ghcr.io/gureetk/seekgo:latest}
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      # Loopback only, which suits a reverse proxy on this host. To open
+      # Seekgo to the network, publish it on every interface instead:
+      # - "8087:8087"
+      - "127.0.0.1:8087:8087"
+    # Settings go in the environment. Each one overrides the same key in the
+    # config file; the README's Config section lists them all.
+    # environment:
+    #   # Key that signs image proxy URLs, 16 characters or more. Without it,
+    #   # image URLs stop working after each restart.
+    #   SEEKGO_SECRET: "change-me-to-a-long-random-string"
+    #   # Peers that may name the visitor in X-Forwarded-For: the reverse
+    #   # proxy's address, or a range that holds it.
+    #   SEEKGO_TRUSTED_PROXIES: "172.16.0.0/12"
+    volumes:
+      # The disk cache of proxied images.
+      - cache:/var/cache/seekgo
+      # A config file, read-only. The image runs as user 65532, so the file
+      # must be readable by everyone (chmod 0644).
+      # - ./config.toml:/etc/seekgo/config.toml:ro
+
+volumes:
+  cache:
