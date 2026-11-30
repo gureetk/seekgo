@@ -206,7 +206,7 @@ func TestEngineSearch(t *testing.T) {
 		}
 	}
 
-	for _, q := range []engine.Query{{Text: "x", Page: 2}, {Text: "x", Category: engine.Images}} {
+	for _, q := range []engine.Query{{Text: "x", Page: 2}, {Text: "x", Category: "video"}} {
 		c := &pageClient{status: 200, body: results}
 		if _, err := New().Search(ctx, c, q); !errors.Is(err, engine.ErrSkip) || c.got != nil {
 			t.Errorf("%+v: err %v, sent %v; want ErrSkip and nothing sent", q, err, c.got != nil)
@@ -219,7 +219,12 @@ func TestInfo(t *testing.T) {
 	if i.ID != Name || !i.Serves(engine.Query{Text: "x"}) {
 		t.Errorf("%+v does not serve web page 1", i)
 	}
-	if i.Serves(engine.Query{Text: "x", Page: 2}) || i.Serves(engine.Query{Text: "x", Category: engine.Images}) {
-		t.Errorf("%+v serves page 2 or images", i)
+	if i.Serves(engine.Query{Text: "x", Page: 2}) {
+		t.Errorf("%+v serves web page 2", i)
+	}
+	for _, p := range []int{1, 2, 10} {
+		if !i.Serves(engine.Query{Text: "x", Category: engine.Images, Page: p}) {
+			t.Errorf("%+v does not serve images page %d", i, p)
+		}
 	}
 }
