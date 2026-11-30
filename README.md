@@ -234,6 +234,34 @@ their size is not one number. Temperatures go through kelvin, and one
 below absolute zero gets no box. The answer shows 10 significant digits,
 with the rate for one unit beneath it.
 
+**Wikipedia.** A short query about a topic, such as `eiffel tower`, that the
+calculator and the converter did not answer gets the summary of the article
+with that name, its thumbnail and a link to the article. The summary is
+Wikipedia's text, shortened to 600 characters, under its own licence
+(CC BY-SA). This box is off, and nothing is ever sent to Wikipedia, until
+you set a contact:
+
+```toml
+[infobox]
+wikipedia_contact = "admin@example.org"   # an e-mail address or a URL
+```
+
+Wikimedia asks every API client for contact details, and Seekgo sends them
+as `User-Agent: Seekgo/<version> (<contact>)`. This sends part of what your
+visitors search for to Wikimedia, so know what goes: only a query of one to
+five short words (at most 80 characters, no link, address, e-mail or search
+operator, and never a calculation or a conversion), as two requests to
+`en.wikipedia.org`, one to find the article and one for its summary. They
+carry no cookies and no visitor address, but they come from this server's
+address, through `[outbound] proxy` if you set one. The lookup runs beside
+the engines with a limit of 1.5 s. If Wikipedia is slow or fails, the page
+has no box and nothing else changes: Wikipedia is no engine, so it is not on
+`/engines` and not in the notice, and after a failure it is left alone for a
+minute. Answers, a missing article too, are kept for 24 hours (1000 at
+most), and `[outbound] rate` also limits how many lookups are sent. The
+thumbnail goes through the image proxy; the page never links Wikimedia's
+image host. It is English Wikipedia only for now.
+
 In the JSON API, `infoboxes` holds the box in SearXNG's shape: `infobox`
 (the title), `id` (the source page), `content`, `img_src`, `urls`,
 `attributes`, `relatedTopics` (always empty), and `engine` and `engines`,

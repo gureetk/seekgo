@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
 
@@ -48,6 +49,7 @@ type Config struct {
 	Imgproxy ImgproxyConfig          `toml:"imgproxy"`
 	API      APIConfig               `toml:"api"`
 	Health   HealthConfig            `toml:"health"`
+	Infobox  InfoboxConfig           `toml:"infobox"`
 }
 
 // ServerConfig is the [server] section.
@@ -85,6 +87,20 @@ type OutboundConfig struct {
 	Proxy string `toml:"proxy"`
 	// ForceIPv4 makes engine requests use IPv4 only.
 	ForceIPv4 bool `toml:"force_ipv4"`
+}
+
+// MaxContactLen is the longest [infobox] wikipedia_contact, in characters.
+const MaxContactLen = 200
+
+// InfoboxConfig is the [infobox] section. The calculator and the unit
+// converter need no setting.
+type InfoboxConfig struct {
+	// WikipediaContact is how Wikimedia can reach the owner of this
+	// server, such as an e-mail address or a URL. Wikimedia asks every API
+	// client for it, and it goes into the User-Agent of the requests to
+	// Wikipedia: Seekgo/<version> (<contact>). While it is empty the
+	// Wikipedia box is off and nothing is sent to Wikipedia.
+	WikipediaContact string `toml:"wikipedia_contact"`
 }
 
 // EngineConfig is one [engines.<name>] section, with defaults applied.
@@ -170,6 +186,7 @@ type fileConfig struct {
 	Imgproxy ImgproxyConfig        `toml:"imgproxy"`
 	API      APIConfig             `toml:"api"`
 	Health   HealthConfig          `toml:"health"`
+	Infobox  InfoboxConfig         `toml:"infobox"`
 }
 
 // Defaults returns the built-in configuration, which matches the plan's
@@ -279,6 +296,7 @@ func parse(data []byte, base *Config) (*Config, error) {
 		Imgproxy: base.Imgproxy,
 		API:      base.API,
 		Health:   base.Health,
+		Infobox:  base.Infobox,
 	}
 	md, err := toml.Decode(string(data), &fc)
 	if err != nil {
@@ -299,6 +317,7 @@ func parse(data []byte, base *Config) (*Config, error) {
 		Imgproxy: fc.Imgproxy,
 		API:      fc.API,
 		Health:   fc.Health,
+		Infobox:  fc.Infobox,
 		Engines:  make(map[string]EngineConfig, len(base.Engines)),
 	}
 	for name, e := range base.Engines {
@@ -458,6 +477,13 @@ func (c *Config) Validate() error {
 	}
 	if _, err := netx.ParseProxy(c.Outbound.Proxy); err != nil {
 		add("outbound.proxy: %v", err)
+	}
+
+	if strings.IndexFunc(c.Infobox.WikipediaContact, unicode.IsControl) >= 0 {
+		add("infobox.wikipedia_contact: must not hold control characters")
+	}
+	if utf8.RuneCountInString(c.Infobox.WikipediaContact) > MaxContactLen {
+		add("infobox.wikipedia_contact: longer than %d characters", MaxContactLen)
 	}
 
 	for _, r := range c.Health.rules() {

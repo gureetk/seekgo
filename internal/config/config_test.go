@@ -367,3 +367,52 @@ func TestAPISection(t *testing.T) {
 		t.Error("SEEKGO_API_ENABLED=maybe accepted")
 	}
 }
+
+func TestInfoboxSection(t *testing.T) {
+	if got := Defaults().Infobox.WikipediaContact; got != "" {
+		t.Errorf("wikipedia_contact is %q by default: the Wikipedia box must be off until it is set", got)
+	}
+	cfg, err := parse([]byte("[infobox]\nwikipedia_contact = \"admin@example.org\"\n"), Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Infobox.WikipediaContact != "admin@example.org" {
+		t.Errorf("got %+v", cfg.Infobox)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Error(err)
+	}
+	out, err := cfg.Effective()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "wikipedia_contact = \"admin@example.org\"") {
+		t.Errorf("-check-config output lacks the key:\n%s", out)
+	}
+	// The rest of the file keeps its defaults.
+	if !reflect.DeepEqual(cfg.Search, Defaults().Search) {
+		t.Errorf("[infobox] changed [search]: %+v", cfg.Search)
+	}
+	if _, err := parse([]byte("[infobox]\nwikipedia = true\n"), Defaults()); err == nil {
+		t.Error("an unknown [infobox] key was accepted")
+	}
+}
+
+func TestInfoboxValidation(t *testing.T) {
+	for _, tc := range []struct{ contact, want string }{
+		{"admin@example.org\r\nX-Injected: 1", "control characters"},
+		{"a\x00b", "control characters"},
+		{strings.Repeat("a", MaxContactLen+1), "longer than"},
+	} {
+		c := Defaults()
+		c.Infobox.WikipediaContact = tc.contact
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "infobox.wikipedia_contact") || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%q: %v, want an error naming infobox.wikipedia_contact and %q", tc.contact, err, tc.want)
+		}
+	}
+	c := Defaults()
+	c.Infobox.WikipediaContact = strings.Repeat("é", MaxContactLen)
+	if err := c.Validate(); err != nil {
+		t.Errorf("a contact of %d characters is refused: %v", MaxContactLen, err)
+	}
+}

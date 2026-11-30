@@ -21,6 +21,7 @@ import (
 	"github.com/gureetk/seekgo/internal/health"
 	"github.com/gureetk/seekgo/internal/i18n"
 	"github.com/gureetk/seekgo/internal/imgproxy"
+	ibox "github.com/gureetk/seekgo/internal/infobox"
 	"github.com/gureetk/seekgo/internal/search"
 	"github.com/gureetk/seekgo/web"
 )
@@ -53,6 +54,9 @@ type Server struct {
 	// failedPages saves pages not understood (search.save_failed_pages),
 	// or is nil.
 	failedPages *search.FailedPages
+	// wiki looks up Wikipedia's summary for the infobox, or is nil while
+	// infobox.wikipedia_contact is empty. It is no engine.
+	wiki *ibox.WikipediaClient
 	// webSearch serves /search: liveSearch, or a stub in tests.
 	webSearch webSearchFunc
 }
@@ -88,6 +92,11 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 	if err != nil {
 		return nil, err
 	}
+	wiki, err := newWikipedia(cfg, version)
+	if err != nil {
+		engines.close()
+		return nil, err
+	}
 	s := &Server{
 		cfg:     cfg,
 		log:     log,
@@ -98,6 +107,7 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 		trusted: trusted,
 		img:     img,
 		engines: engines,
+		wiki:    wiki,
 		health:  health.New(healthRules(cfg.Health), nil),
 	}
 	if cfg.Search.SaveFailedPages {
