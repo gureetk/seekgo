@@ -98,6 +98,35 @@ func TestSearcherRecoversPanicWithoutCache(t *testing.T) {
 	}
 }
 
+// search-2: every spelling of the search text is replaced in one pass, so
+// "[query]" is never searched again, and a text that is part of a longer
+// word stays. The four spellings used to be replaced one after the other:
+// the text "e" turned "engine" into "[qu[qu[qu[query]ry]ry]ry]ngin[qu…".
+func TestRedactQueryOnePassWholeWords(t *testing.T) {
+	for _, c := range []struct{ text, msg, want string }{
+		{"e", "engine: bing: page not understood", "engine: bing: page not understood"},
+		{"a", "Internal Server Error", "Internal Server Error"},
+		{"e", `the letter e, "e" and q=e&p=1`, `the letter [query], "[query]" and q=[query]&p=1`},
+		// The replacement is not searched again.
+		{"query", `Get "https://e.example/?q=query": refused`, `Get "https://e.example/?q=[query]": refused`},
+		{"y", "q=y", "q=[query]"},
+		// Each spelling, the longest where two start alike.
+		{"red panda", `q=red+panda&p=1, /red%20panda and "red panda"`, `q=[query]&p=1, /[query] and "[query]"`},
+		{"a%", "q=a%25&p=1 or a% off", "q=[query]&p=1 or [query] off"},
+		{"c++", "q=c%2B%2B&p=1, c++ and abc++", "q=[query]&p=1, [query] and abc++"},
+		{"été", "q=%C3%A9t%C3%A9&p=1, un été chaud, répétés", "q=[query]&p=1, un [query] chaud, répétés"},
+		// Part of a longer word on either side, or a number in a longer one.
+		{"bing", "bing: rebinging bing2 bing", "[query]: rebinging bing2 [query]"},
+		{"404", "status 404, 14041 bytes", "status [query], 14041 bytes"},
+		// A text that starts or ends with a sign has no word to be part of there.
+		{"-x-", "a-x-b", "a[query]b"},
+	} {
+		if got := RedactQuery(c.msg, c.text); got != c.want {
+			t.Errorf("RedactQuery(%q, %q) = %q, want %q", c.msg, c.text, got, c.want)
+		}
+	}
+}
+
 func TestRedactQuery(t *testing.T) {
 	msg := `Get "https://www.bing.com/search?q=rust+programming%3F&adlt=moderate": dial tcp: rust programming? /rust%20programming%3F`
 	got := RedactQuery(msg, "rust programming?")

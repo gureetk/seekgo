@@ -168,6 +168,12 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	}
 	s.engines.warm(s.log)
 	defer s.engines.close()
+	// The search cache drops what has expired once in every TTL, so that
+	// an idle server does not hold pages nobody can get. The timer stops
+	// at shutdown.
+	if s.searcher != nil && s.searcher.Cache != nil {
+		defer s.searcher.Cache.StartSweep()()
+	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 

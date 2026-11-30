@@ -94,7 +94,7 @@ func (c *Cache[V]) Bound(maxBytes int64, size func(V) int) {
 }
 
 // Len returns the number of values kept, expired ones included until
-// they are next looked at.
+// they are next looked at or swept.
 func (c *Cache[V]) Len() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -128,6 +128,60 @@ func (c *Cache[V]) get(k Key) (v V, ok bool) {
 	}
 	c.lru.MoveToFront(el)
 	return e.val, true
+}
+
+// minSweep is the shortest time between two sweeps of StartSweep.
+const minSweep = time.Second
+
+// Sweep drops the values that have expired and returns how many they
+// were. Get and Do drop an expired value only when it is asked for, so
+// without a sweep an idle cache keeps values that nobody can get.
+func (c *Cache[V]) Sweep() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now, n := c.now(), 0
+	for el := c.lru.Back(); el != nil; {
+		prev := el.Prev()
+		if !now.Before(el.Value.(*entry[V]).expires) {
+			c.remove(el)
+			n++
+		}
+		el = prev
+	}
+	return n
+}
+
+// StartSweep sweeps the cache once in every TTL, and not more often than
+// once in minSweep, from a timer. The function it returns stops the timer
+// and waits for a sweep that is running; the server calls it at shutdown.
+// A cache that keeps nothing gets no timer.
+func (c *Cache[V]) StartSweep() (stop func()) {
+	if c.max <= 0 || c.ttl <= 0 {
+		return func() {}
+	}
+	return c.sweepEvery(max(c.ttl, minSweep))
+}
+
+func (c *Cache[V]) sweepEvery(d time.Duration) (stop func()) {
+	quit, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(d)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				c.Sweep()
+			case <-quit:
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() { close(quit) })
+		<-done
+	}
 }
 
 // remove drops one value. c.mu must be held.

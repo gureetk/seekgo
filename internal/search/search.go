@@ -9,9 +9,12 @@ import (
 	"log/slog"
 	"net/url"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gureetk/seekgo/internal/engine"
 	"github.com/gureetk/seekgo/internal/health"
@@ -182,14 +185,53 @@ func RedactError(err error, text string) string {
 // RedactQuery replaces the search text in msg, as typed and as escaped in
 // a URL's query or path, with "[query]". Error messages can hold a request
 // URL, and the search text is not logged unless server.log_queries is on.
+//
+// Every spelling is looked for in one pass over msg, so that no "[query]"
+// is searched again, and a match that is part of a longer word stays: the
+// search text "e" does not cut every e out of "engine".
 func RedactQuery(msg, text string) string {
 	if strings.TrimSpace(text) == "" {
 		return msg
 	}
-	for _, form := range []string{text, url.QueryEscape(text), url.PathEscape(text), strings.ReplaceAll(url.QueryEscape(text), "+", "%20")} {
-		msg = strings.ReplaceAll(msg, form, "[query]")
+	// The longest first: one spelling can be the start of another.
+	forms := []string{text, url.QueryEscape(text), url.PathEscape(text), strings.ReplaceAll(url.QueryEscape(text), "+", "%20")}
+	slices.SortFunc(forms, func(a, b string) int {
+		if d := len(b) - len(a); d != 0 {
+			return d
+		}
+		return strings.Compare(a, b)
+	})
+	forms = slices.Compact(forms)
+	var b strings.Builder
+	for i := 0; i < len(msg); {
+		n := 0
+		for _, f := range forms {
+			if strings.HasPrefix(msg[i:], f) && !insideWord(msg, i, i+len(f)) {
+				n = len(f)
+				break
+			}
+		}
+		if n == 0 {
+			_, n = utf8.DecodeRuneInString(msg[i:])
+			b.WriteString(msg[i : i+n])
+		} else {
+			b.WriteString("[query]")
+		}
+		i += n
 	}
-	return msg
+	return b.String()
+}
+
+// insideWord reports whether msg[i:j] is part of a longer word: it starts
+// with a letter or a digit and one stands before it, or it ends with one
+// and one follows.
+func insideWord(msg string, i, j int) bool {
+	word := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	first, _ := utf8.DecodeRuneInString(msg[i:j])
+	last, _ := utf8.DecodeLastRuneInString(msg[i:j])
+	before, _ := utf8.DecodeLastRuneInString(msg[:i])
+	after, _ := utf8.DecodeRuneInString(msg[j:])
+	return i > 0 && word(first) && word(before) || j < len(msg) && word(last) && word(after)
 }
 
 func (s *Searcher) run(ctx context.Context, engines []engine.Engine, q engine.Query) *Results {
