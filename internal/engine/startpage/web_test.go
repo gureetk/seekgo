@@ -83,6 +83,11 @@ func TestParseWebNoResults(t *testing.T) {
 	enginetest.Golden(t, path, got)
 }
 
+// script is a page whose script gives data to the AppSerpWeb component.
+func script(data string) string {
+	return "<html><body><script>\n  " + appSerpWeb + data + "\n</script></body></html>"
+}
+
 func TestParseWebOtherPages(t *testing.T) {
 	_, anubis := enginetest.Fixture(t, Name, "web_results_anubis.plain.html")
 	_, home := enginetest.Fixture(t, Name, "home.plain.html")
@@ -93,11 +98,11 @@ func TestParseWebOtherPages(t *testing.T) {
 		"challenge":      {string(anubis), engine.ErrCaptcha},
 		"home page":      {string(home), engine.ErrParse},
 		"no data":        {`<html><body>Startpage</body></html>`, engine.ErrParse},
-		"broken JSON":    {appSerpWeb + `{"render":{"presenter":` + "\n", engine.ErrParse},
-		"not an object":  {appSerpWeb + `[1,2]`, engine.ErrParse},
-		"only ads":       {appSerpWeb + `{"render":{"presenter":{"regions":{"mainline":[{"display_type":"ads-google-top","results":[{"clickUrl":"https://ad.example/"}]}]}}}})`, engine.ErrParse},
-		"no links":       {appSerpWeb + `{"render":{"presenter":{"regions":{"mainline":[{"display_type":"web-google","results":[{"clickUrl":"/sp/x","title":"t"}]}]}}}})`, engine.ErrParse},
-		"braces in text": {appSerpWeb + `{"render":{"presenter":{"regions":{"mainline":[{"display_type":"web-google","results":[{"clickUrl":"https://a.example/","title":"a } \" {","description":"d"}]}]}}}})`, nil},
+		"broken JSON":    {script(`{"render":{"presenter":` + "\n"), engine.ErrParse},
+		"not an object":  {script(`[1,2]`), engine.ErrParse},
+		"only ads":       {script(`{"render":{"presenter":{"regions":{"mainline":[{"display_type":"ads-google-top","results":[{"clickUrl":"https://ad.example/"}]}]}}}})`), engine.ErrParse},
+		"no links":       {script(`{"render":{"presenter":{"regions":{"mainline":[{"display_type":"web-google","results":[{"clickUrl":"/sp/x","title":"t"}]}]}}}})`), engine.ErrParse},
+		"braces in text": {script(`{"render":{"presenter":{"regions":{"mainline":[{"display_type":"web-google","results":[{"clickUrl":"https://a.example/","title":"a } \" {","description":"d"}]}]}}}})`), nil},
 	} {
 		got, err := ParseWeb([]byte(c.body))
 		if c.want == nil {
