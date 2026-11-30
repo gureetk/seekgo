@@ -12,8 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/gureetk/seekgo/internal/engine/mojeek"
 	"github.com/gureetk/seekgo/internal/netx"
 	"github.com/gureetk/seekgo/internal/scrub"
 )
@@ -262,5 +265,170 @@ func TestShortErr(t *testing.T) {
 		if got := shortErr(errors.New(in)); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
+	}
+}
+
+// fakeMojeekSite answers Mojeek's handshake and searches as Mojeek does,
+// and records the searches. Its search pages echo the token, so a test can
+// see that the scrub removes it. No test reaches the real site.
+type fakeMojeekSite struct {
+	verifyStatus int // 200 when 0
+
+	mu         sync.Mutex
+	challenges int
+	searches   []time.Time
+	tokens     []string
+}
+
+// fakeToken is the token the fake's verify call sets. It is made up.
+const fakeToken = "Tk9fake0token1abcdefXYZ"
+
+func (f *fakeMojeekSite) Mode() string { return netx.ModePlain }
+
+func (f *fakeMojeekSite) Do(_ context.Context, r *netx.Request) (*netx.Response, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	resp := &netx.Response{StatusCode: 200, Proto: "HTTP/1.1", URL: r.URL, Header: http.Header{}}
+	switch {
+	case strings.HasSuffix(r.URL, "/captcha/challenge"):
+		f.challenges++
+		// Solved by counter 0 with one PBKDF2 iteration.
+		resp.Body = []byte(`{"parameters":{"algorithm":"PBKDF2/SHA-256","cost":1,"keyLength":32,"keyPrefix":"","nonce":"00","salt":"00"},"signature":"s"}`)
+	case strings.HasSuffix(r.URL, "/captcha/verify"):
+		if f.verifyStatus != 0 {
+			resp.StatusCode = f.verifyStatus
+			resp.Body = []byte("<title>403 - Forbidden</title>")
+			break
+		}
+		resp.Body = []byte(`{"ok":true,"verified":true}`)
+		resp.SetCookies = []*http.Cookie{{Name: mojeek.TokenCookie, Value: fakeToken, MaxAge: 3600}}
+	case strings.Contains(r.URL, "/search?"):
+		f.searches = append(f.searches, time.Now())
+		f.tokens = append(f.tokens, r.Cookies[mojeek.TokenCookie])
+		if r.Cookies[mojeek.TokenCookie] != fakeToken {
+			resp.StatusCode = 403
+			resp.Body = []byte("<title>403 - Forbidden</title> sending automated queries")
+			break
+		}
+		resp.Body = []byte(`<ul class="results-standard"><li><a class="ob" href="https://www.rust-lang.org/">Rust</a></li></ul><script>var t="` + fakeToken + `";</script>`)
+	case strings.HasSuffix(r.URL, "/preferences"):
+		resp.Body = []byte(`<form action="/preferences"></form>`)
+	default:
+		resp.StatusCode = 404
+	}
+	return resp, nil
+}
+
+func newMojeekConfig(t *testing.T, args ...string) (*config, *clients, *bytes.Buffer, *bytes.Buffer, *fakeMojeekSite) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	args = append([]string{"-engine", "mojeek", "-delay", "0", "-mojeek-delay", "50ms", "-no-ip-lookup", "-out", t.TempDir()}, args...)
+	cfg, err := parseFlags(args, &out, &errOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeMojeekSite{}
+	cl := &clients{made: map[mode]netx.Client{}, errs: map[mode]error{}}
+	for _, m := range modes {
+		cl.made[m] = f
+	}
+	return cfg, cl, &out, &errOut, f
+}
+
+// A capture runs Mojeek's handshake once with the server's solver, saves
+// its challenge and verify answers, and sends the three searches with the
+// token, at least -mojeek-delay apart. The token is never printed and
+// never written to scrubbed/.
+func TestCaptureMojeekWithToken(t *testing.T) {
+	cfg, cl, out, errOut, f := newMojeekConfig(t)
+	if err := capture(context.Background(), cfg, cl); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	if f.challenges != 1 {
+		t.Errorf("%d handshakes, want 1", f.challenges)
+	}
+	if len(f.searches) != 3 {
+		t.Fatalf("%d searches, want 3", len(f.searches))
+	}
+	for i, tok := range f.tokens {
+		if tok != fakeToken {
+			t.Errorf("search %d went without the token", i+1)
+		}
+		if i > 0 {
+			if gap := f.searches[i].Sub(f.searches[i-1]); gap < 50*time.Millisecond {
+				t.Errorf("searches %d and %d %v apart, want at least 50ms", i, i+1, gap)
+			}
+		}
+	}
+	want := []string{"mojeek_challenge.json", "mojeek_preferences.html", "mojeek_verify.txt", "mojeek_web.html", "mojeek_web_none.html", "mojeek_web_p2.html"}
+	entries, err := os.ReadDir(filepath.Join(cfg.out, "scrubbed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+		b, err := os.ReadFile(filepath.Join(cfg.out, "scrubbed", e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(b, []byte(fakeToken)) {
+			t.Errorf("scrubbed/%s holds the token", e.Name())
+		}
+	}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("scrubbed/ holds %v, want %v", got, want)
+	}
+	if b, err := os.ReadFile(filepath.Join(cfg.out, "raw", "mojeek_web.html")); err != nil || !bytes.Contains(b, []byte(`class="ob"`)) {
+		t.Errorf("raw/mojeek_web.html: %v", err)
+	}
+	if strings.Contains(out.String()+errOut.String(), fakeToken) {
+		t.Errorf("the token was printed:\n%s%s", out, errOut)
+	}
+	if !strings.Contains(errOut.String(), "mojeek_verify.txt") || !strings.Contains(errOut.String(), "token") {
+		t.Errorf("no verify line:\n%s", errOut)
+	}
+}
+
+// When the handshake fails, Mojeek's searches are not sent.
+func TestCaptureMojeekWithoutToken(t *testing.T) {
+	cfg, cl, _, errOut, f := newMojeekConfig(t)
+	f.verifyStatus = 403
+	err := capture(context.Background(), cfg, cl)
+	if err == nil || !strings.Contains(err.Error(), "3 of 4 failed") {
+		t.Errorf("err = %v", err)
+	}
+	if len(f.searches) != 0 {
+		t.Errorf("%d searches sent without a token", len(f.searches))
+	}
+	if !strings.Contains(errOut.String(), "not sent: no token") {
+		t.Errorf("log:\n%s", errOut)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.out, "scrubbed", "mojeek_verify.txt")); err != nil {
+		t.Errorf("the refused verify answer was not kept: %v", err)
+	}
+}
+
+// The probe has a row for the verify call: a whole handshake in each mode,
+// with "token" when the verify call set one. It never shows the token.
+func TestProbeMojeekVerify(t *testing.T) {
+	cfg, cl, out, errOut, _ := newMojeekConfig(t, "-probe")
+	if err := probe(context.Background(), cfg, cl); err != nil {
+		t.Fatal(err)
+	}
+	var row string
+	for _, l := range strings.Split(out.String(), "\n") {
+		if strings.HasPrefix(l, "mojeek verify") {
+			row = l
+		}
+	}
+	if !strings.Contains(row, "* 200 h1 27 B token") || strings.Count(row, "token") != 3 {
+		t.Errorf("verify row %q in:\n%s", row, out)
+	}
+	if strings.Contains(out.String()+errOut.String(), fakeToken) {
+		t.Errorf("the token was printed:\n%s%s", out, errOut)
+	}
+	if got := verifyVerdict(&netx.Response{StatusCode: 200, Body: []byte(`{"ok":true,"verified":false}`)}); got != "rejected" {
+		t.Errorf("rejected verify: %q", got)
 	}
 }

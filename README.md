@@ -50,7 +50,11 @@ sha256sum -c fetchfixtures-linux-$ARCH.sha256 && chmod +x fetchfixtures-linux-$A
 
 The scrub replaces every public IP address, every cookie value a server
 set, session tokens and the places engines guess for the host, and fails
-the run if anything is left. `-engine brave,bing` limits the run, and
+the run if anything is left. For Mojeek, a capture runs the handshake
+once, with the server's solver, and sends Mojeek's three searches with its
+token, at least `-mojeek-delay` (30s) apart. The token is never printed and
+never written to scrubbed/. The probe's `mojeek verify` row runs a whole
+handshake in each client mode. `-engine brave,bing` limits the run, and
 `-help` lists the other flags. If an engine fails in every mode but works
 in a browser on the same IP, `scripts/ref_probe.py <engine>` sends the same
 request with curl_cffi (see its header for setup).

@@ -12,12 +12,20 @@
 // at each kind before the page is shared, and counts the base64 blocks that
 // hold JSON, which the scrub decodes and scrubs too.
 //
+// Mojeek's searches need a token: fetchfixtures runs Mojeek's handshake
+// once, with the same solver as the server, saves its challenge and verify
+// answers, and sends Mojeek's three searches with the token, at least
+// -mojeek-delay apart. The token is never printed and never written to
+// scrubbed/.
+//
 // With -probe it saves nothing: it sends one request per engine and
 // category in every client mode (plain, full over HTTP/2, full over
-// HTTP/3) and prints a table of what each got.
+// HTTP/3) and prints a table of what each got. Mojeek's verify row runs a
+// whole handshake in each mode.
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -69,13 +77,25 @@ var modes = []mode{
 type target struct {
 	engine string
 	label  string // for the probe table
-	file   string // fixture file name; "" for probe-only targets
+	file   string // fixture file name
 	probe  bool   // part of the probe
+	// probeOnly targets are not captured as they are: Mojeek's challenge
+	// and verify answers come from the handshake that its token targets
+	// run first.
+	probeOnly bool
+	// token targets carry Mojeek's token, and are sent at least
+	// -mojeek-delay apart.
+	token bool
 	// build returns the request, given the query with results and the one
 	// without.
-	build   func(q, none string) (*netx.Request, error)
+	build func(q, none string) (*netx.Request, error)
+	// do, when set, sends the target in place of build and returns the
+	// request it judges by.
+	do      func(ctx context.Context, c netx.Client) (*netx.Response, *netx.Request, error)
 	mode    mode
 	markers markers
+	// judge, when set, gives the first look in place of the markers.
+	judge func(*netx.Response) string
 }
 
 // markers are plain substrings that suggest what a page is. They are a
@@ -120,6 +140,7 @@ var (
 	// challenge are the blocks.
 	mojeekWeb = markers{results: []string{`class="ob"`}, empty: []string{`class="results-standard"`},
 		block: []string{"sending automated queries", "<altcha-widget", `"/captcha/`}}
+	mojeekChallenge = markers{results: []string{`"algorithm"`}, block: []string{"captcha"}}
 )
 
 var targets = []target{
@@ -135,33 +156,47 @@ var targets = []target{
 	{engine: brave.Name, file: "brave_web_none.html", build: web(brave.BuildRequest, 1, true), mode: braveMode, markers: braveWeb},
 	{engine: brave.Name, label: "brave images", file: "brave_images.html", probe: true, build: images(brave.BuildRequest), mode: braveMode, markers: braveWeb},
 
-	{engine: mojeek.Name, label: "mojeek challenge", file: "mojeek_challenge.json", probe: true, mode: plainMode,
+	{engine: mojeek.Name, label: "mojeek challenge", file: mojeekChallengeFile, probe: true, probeOnly: true, mode: plainMode,
 		build:   func(_, _ string) (*netx.Request, error) { return mojeek.ChallengeRequest(), nil },
-		markers: markers{results: []string{`"algorithm"`}, block: []string{"captcha"}}},
+		markers: mojeekChallenge},
+	{engine: mojeek.Name, label: "mojeek verify", file: mojeekVerifyFile, probe: true, probeOnly: true, mode: plainMode,
+		build: func(_, _ string) (*netx.Request, error) { return mojeek.ChallengeRequest(), nil },
+		do:    probeVerify, judge: verifyVerdict},
 	{engine: mojeek.Name, file: "mojeek_preferences.html", mode: plainMode,
 		build:   func(_, _ string) (*netx.Request, error) { return mojeek.PreferencesRequest(), nil },
 		markers: markers{results: []string{"<form"}}},
-	{engine: mojeek.Name, label: "mojeek web, no token", file: "mojeek_web_nocookie.html", probe: true, build: web(mojeek.BuildRequest, 1, false), mode: plainMode, markers: mojeekWeb},
+	{engine: mojeek.Name, label: "mojeek web, no token", file: "mojeek_web_nocookie.html", probe: true, probeOnly: true, build: web(mojeek.BuildRequest, 1, false), mode: plainMode, markers: mojeekWeb},
+	{engine: mojeek.Name, file: "mojeek_web.html", token: true, build: web(mojeek.BuildRequest, 1, false), mode: plainMode, markers: mojeekWeb},
+	{engine: mojeek.Name, file: "mojeek_web_p2.html", token: true, build: web(mojeek.BuildRequest, 2, false), mode: plainMode, markers: mojeekWeb},
+	{engine: mojeek.Name, file: "mojeek_web_none.html", token: true, build: web(mojeek.BuildRequest, 1, true), mode: plainMode, markers: mojeekWeb},
 }
+
+// The files of Mojeek's handshake.
+const (
+	mojeekChallengeFile = "mojeek_challenge.json"
+	mojeekVerifyFile    = "mojeek_verify.txt"
+)
 
 var engineNames = []string{bing.Name, brave.Name, duckduckgo.Name, mojeek.Name}
 
 type config struct {
-	engines   []string
-	out       string
-	probe     bool
-	query     string
-	none      string
-	proxy     string
-	ipv4      bool
-	timeout   time.Duration
-	delay     time.Duration
-	hide      []string
-	hostIPs   []netip.Addr
-	noLookup  bool
-	stdout    io.Writer
-	stderr    io.Writer
-	lookupURL [2]string
+	engines []string
+	out     string
+	probe   bool
+	query   string
+	none    string
+	proxy   string
+	ipv4    bool
+	timeout time.Duration
+	delay   time.Duration
+	// mojeekDelay is the least time between two of Mojeek's searches.
+	mojeekDelay time.Duration
+	hide        []string
+	hostIPs     []netip.Addr
+	noLookup    bool
+	stdout      io.Writer
+	stderr      io.Writer
+	lookupURL   [2]string
 }
 
 func main() {
@@ -196,6 +231,7 @@ func parseFlags(args []string, stdout, stderr io.Writer) (*config, error) {
 	fs.BoolVar(&cfg.ipv4, "ipv4", false, "use IPv4 only")
 	fs.DurationVar(&cfg.timeout, "timeout", 20*time.Second, "time limit per request")
 	fs.DurationVar(&cfg.delay, "delay", 3*time.Second, "pause between requests")
+	fs.DurationVar(&cfg.mojeekDelay, "mojeek-delay", 30*time.Second, "least time between two Mojeek searches (Mojeek blocked a second search within seconds)")
 	hide := fs.String("hide", "", "extra words to blank in scrubbed bodies, comma-separated (a city, a provider)")
 	hostIP := fs.String("host-ip", "", "the host's public addresses, comma-separated, instead of looking them up")
 	fs.BoolVar(&cfg.noLookup, "no-ip-lookup", false, "do not look up the host's public addresses (every public address is still scrubbed)")
@@ -292,25 +328,113 @@ func runMain(ctx context.Context, cfg *config) error {
 	return capture(ctx, cfg, cl)
 }
 
-func selected(cfg *config, probeOnly bool) []target {
+// selected returns the targets of the chosen engines: the probe's, or
+// those that a capture sends.
+func selected(cfg *config, probe bool) []target {
 	var out []target
 	for _, t := range targets {
-		if slices.Contains(cfg.engines, t.engine) && (!probeOnly || t.probe) {
+		if slices.Contains(cfg.engines, t.engine) && (probe && t.probe || !probe && !t.probeOnly) {
 			out = append(out, t)
 		}
 	}
 	return out
 }
 
-func send(ctx context.Context, cfg *config, c netx.Client, t target) (*netx.Response, *netx.Request, error) {
+// send sends the target with c, with cookies added to its request.
+func send(ctx context.Context, cfg *config, c netx.Client, t target, cookies map[string]string) (*netx.Response, *netx.Request, error) {
+	ctx, cancel := context.WithTimeout(ctx, cfg.timeout)
+	defer cancel()
+	if t.do != nil {
+		return t.do(ctx, c)
+	}
 	req, err := t.build(cfg.query, cfg.none)
 	if err != nil {
 		return nil, nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, cfg.timeout)
-	defer cancel()
+	if len(cookies) > 0 && req.Cookies == nil {
+		req.Cookies = map[string]string{}
+	}
+	for k, v := range cookies {
+		req.Cookies[k] = v
+	}
 	resp, err := c.Do(ctx, req)
 	return resp, req, err
+}
+
+// call is one request that a recorder passed on, and its answer.
+type call struct {
+	req  *netx.Request
+	resp *netx.Response
+}
+
+// recorder is a client that keeps the requests it passes on and their
+// answers, so that the calls of Mojeek's handshake can be saved.
+type recorder struct {
+	netx.Client
+	calls []call
+}
+
+func (r *recorder) Do(ctx context.Context, req *netx.Request) (*netx.Response, error) {
+	resp, err := r.Client.Do(ctx, req)
+	if err == nil {
+		r.calls = append(r.calls, call{req, resp})
+	}
+	return resp, err
+}
+
+// handshake runs Mojeek's handshake once through c, with the server's
+// solver. It returns the token's cookies and the calls it made: the
+// challenge and, once solved, the verify call.
+func handshake(ctx context.Context, cfg *config, c netx.Client) (map[string]string, []call, error) {
+	ctx, cancel := context.WithTimeout(ctx, max(cfg.timeout, netx.DefaultHandshakeTimeout))
+	defer cancel()
+	rec := &recorder{Client: c}
+	tok, err := mojeek.Solver{}.Solve(ctx, rec)
+	return tok.Cookies, rec.calls, err
+}
+
+// probeVerify is the verify row of the probe: a whole handshake, judged
+// by its verify call.
+func probeVerify(ctx context.Context, c netx.Client) (*netx.Response, *netx.Request, error) {
+	rec := &recorder{Client: c}
+	_, err := mojeek.Solver{}.Solve(ctx, rec)
+	for _, cl := range rec.calls {
+		if cl.req.Method == http.MethodPost {
+			return cl.resp, cl.req, nil
+		}
+	}
+	if err == nil {
+		err = errors.New("no verify call")
+	}
+	return nil, nil, err
+}
+
+// verifyVerdict is the first look at the answer to Mojeek's verify call:
+// "token" when it verified the solution and set the token cookie. It
+// never shows the token.
+func verifyVerdict(resp *netx.Response) string {
+	switch {
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return "rate-limited"
+	case resp.StatusCode == http.StatusForbidden:
+		return "blocked"
+	case mojeek.ParseVerify(resp.Body) != nil:
+		return "rejected"
+	}
+	for _, ck := range resp.SetCookies {
+		if ck.Name == mojeek.TokenCookie && ck.Value != "" {
+			return "token"
+		}
+	}
+	return "verified, no token"
+}
+
+// look is the first look at a target's answer.
+func look(t target, resp *netx.Response) string {
+	if t.judge != nil {
+		return t.judge(resp)
+	}
+	return verdict(resp, t.markers)
 }
 
 // verdict says what a response looks like, from its status and markers.
@@ -421,9 +545,9 @@ func probe(ctx context.Context, cfg *config, cl *clients) error {
 			c, err := cl.get(m)
 			if err == nil {
 				var resp *netx.Response
-				resp, _, err = send(ctx, cfg, c, t)
+				resp, _, err = send(ctx, cfg, c, t, nil)
 				if err == nil {
-					cell = fmt.Sprintf("%d %s %s %s", resp.StatusCode, shortProto(resp.Proto), size(len(resp.Body)), verdict(resp, t.markers))
+					cell = fmt.Sprintf("%d %s %s %s", resp.StatusCode, shortProto(resp.Proto), size(len(resp.Body)), look(t, resp))
 				}
 			}
 			if err != nil {
@@ -461,23 +585,9 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 	var failed []string
 	var pages []scrub.Page
 	var cookieValues []string
-	start := time.Now()
-	for i, t := range selected(cfg, false) {
-		if i > 0 {
-			sleep(ctx, cfg.delay)
-		}
-		c, err := cl.get(t.mode)
-		var resp *netx.Response
-		var req *netx.Request
-		if err == nil {
-			resp, req, err = send(ctx, cfg, c, t)
-		}
-		if err != nil {
-			fmt.Fprintf(cfg.stderr, "%-26s %s\n", t.file, shortErr(err))
-			failed = append(failed, t.file)
-			continue
-		}
-		fmt.Fprintf(cfg.stderr, "%-26s %d %s %s %s\n", t.file, resp.StatusCode, shortProto(resp.Proto), size(len(resp.Body)), verdict(resp, t.markers))
+	// keep writes an answer to raw/ and queues it for the scrub.
+	keep := func(t target, req *netx.Request, resp *netx.Response) error {
+		fmt.Fprintf(cfg.stderr, "%-26s %d %s %s %s\n", t.file, resp.StatusCode, shortProto(resp.Proto), size(len(resp.Body)), look(t, resp))
 		if err := os.WriteFile(filepath.Join(rawDir, t.file), resp.Body, 0o600); err != nil {
 			return err
 		}
@@ -488,6 +598,71 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 			cookieValues = append(cookieValues, ck.Value)
 		}
 		pages = append(pages, scrub.Page{Name: t.file, Body: resp.Body})
+		return nil
+	}
+	start := time.Now()
+	// Mojeek's handshake runs once, before its first token target.
+	var token map[string]string
+	var tokenErr error
+	shaken := false
+	var lastMojeek time.Time
+	captured := selected(cfg, false)
+	for i, t := range captured {
+		if i > 0 {
+			sleep(ctx, cfg.delay)
+		}
+		c, err := cl.get(t.mode)
+		if err == nil && t.token && !shaken {
+			shaken = true
+			var calls []call
+			token, calls, tokenErr = handshake(ctx, cfg, c)
+			for _, hc := range calls {
+				ht := target{engine: mojeek.Name, file: mojeekChallengeFile, mode: t.mode, markers: mojeekChallenge}
+				if hc.req.Method == http.MethodPost {
+					ht.file, ht.judge = mojeekVerifyFile, verifyVerdict
+				}
+				if err := keep(ht, hc.req, hc.resp); err != nil {
+					return err
+				}
+			}
+			if tokenErr != nil {
+				fmt.Fprintf(cfg.stderr, "%-26s %s\n", "mojeek handshake", shortErr(tokenErr))
+			}
+			for _, v := range token {
+				cookieValues = append(cookieValues, v)
+			}
+			sleep(ctx, cfg.delay)
+		}
+		if err == nil && t.token {
+			if tokenErr != nil {
+				fmt.Fprintf(cfg.stderr, "%-26s not sent: no token\n", t.file)
+				failed = append(failed, t.file)
+				continue
+			}
+			if !lastMojeek.IsZero() {
+				sleep(ctx, time.Until(lastMojeek.Add(cfg.mojeekDelay)))
+			}
+		}
+		var resp *netx.Response
+		var req *netx.Request
+		if err == nil {
+			var cookies map[string]string
+			if t.token {
+				cookies = token
+			}
+			resp, req, err = send(ctx, cfg, c, t, cookies)
+			if t.token {
+				lastMojeek = time.Now()
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(cfg.stderr, "%-26s %s\n", t.file, shortErr(err))
+			failed = append(failed, t.file)
+			continue
+		}
+		if err := keep(t, req, resp); err != nil {
+			return err
+		}
 	}
 
 	hostIPs := cfg.hostIPs
@@ -501,6 +676,9 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 	}
 	for _, p := range pages {
 		out, err := s.Scrub(p)
+		if err == nil && hasToken(out, token) {
+			err = fmt.Errorf("scrub: %s still holds Mojeek's token", p.Name)
+		}
 		if err != nil {
 			fmt.Fprintln(cfg.stderr, err, "(not written)")
 			failed = append(failed, p.Name)
@@ -514,9 +692,20 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 	}
 	fmt.Fprintf(cfg.stderr, "raw responses (keep on this host): %s\nscrubbed bodies (safe to share): %s\n", rawDir, scrubbedDir)
 	if len(failed) > 0 {
-		return fmt.Errorf("%d of %d failed: %s", len(failed), len(selected(cfg, false)), strings.Join(failed, ", "))
+		return fmt.Errorf("%d of %d failed: %s", len(failed), len(captured), strings.Join(failed, ", "))
 	}
 	return nil
+}
+
+// hasToken reports whether body holds a value of the token, at any
+// length: the scrub replaces cookie values from 12 characters only.
+func hasToken(body []byte, token map[string]string) bool {
+	for _, v := range token {
+		if v != "" && bytes.Contains(body, []byte(v)) {
+			return true
+		}
+	}
+	return false
 }
 
 // blockReport says how many base64 blocks that hold JSON a body had, and
