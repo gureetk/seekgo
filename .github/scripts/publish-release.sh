@@ -7,7 +7,8 @@
 #   sh .github/scripts/publish-release.sh <dist dir>
 #
 # Environment: SEEKGO_KIND (dev or tag), SEEKGO_RELEASE_TAG, SEEKGO_VERSION,
-# GH_REPO (owner/name), GITHUB_SHA, and GH_TOKEN for gh. With
+# SEEKGO_IMAGE_TAGS (the notes name the first), GH_REPO (owner/name),
+# GITHUB_SHA, and GH_TOKEN for gh. With
 # SEEKGO_DRY_RUN set, the gh commands are printed and not run. SEEKGO_NOTES
 # names the file for the release notes (default: a temporary file).
 set -eu
@@ -20,6 +21,7 @@ dist=$1
 kind=${SEEKGO_KIND:?}
 rtag=${SEEKGO_RELEASE_TAG:?}
 version=${SEEKGO_VERSION:?}
+image_tags=${SEEKGO_IMAGE_TAGS:?}
 repo=${GH_REPO:?}
 sha=${GITHUB_SHA:?}
 case $kind in
@@ -59,7 +61,9 @@ chmod 0644 "$dist/SHA256SUMS"
 (cd "$dist" && sha256sum -c SHA256SUMS)
 
 base="https://github.com/${repo}/releases/download/${rtag}"
-image="ghcr.io/$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')"
+# The notes name the image by the first of its tags: the version for a tag,
+# dev for main. (The version of a dev build, dev-1234567, is not a tag.)
+image="ghcr.io/$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]'):${image_tags%% *}"
 notes=${SEEKGO_NOTES:-$(mktemp)}
 {
 	if [ "$kind" = dev ]; then
@@ -67,7 +71,7 @@ notes=${SEEKGO_NOTES:-$(mktemp)}
 	else
 		printf 'Seekgo %s.\n' "$version"
 	fi
-	sed -e "s#@BASE@#${base}#g" -e "s#@IMAGE@#${image}:${version}#g" <<'EOF_NOTES'
+	sed -e "s#@BASE@#${base}#g" -e "s#@IMAGE@#${image}#g" <<'EOF_NOTES'
 
 `SHA256SUMS` lists every file here. The binaries and the packages also have a `.sha256` file each.
 
