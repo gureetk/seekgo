@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gureetk/seekgo/internal/engine"
+	"github.com/gureetk/seekgo/internal/engine/bing"
 	"github.com/gureetk/seekgo/internal/engine/mojeek"
 	"github.com/gureetk/seekgo/internal/engine/startpage"
 	"github.com/gureetk/seekgo/internal/netx"
@@ -45,6 +47,46 @@ func TestTargets(t *testing.T) {
 		if !probes[e] {
 			t.Errorf("engine %s has no probe target", e)
 		}
+	}
+}
+
+// The capture asks Bing for the image pages that testdata/bing holds:
+// page 1, page 2 and the no-results query, each as the engine itself asks.
+func TestBingImageTargets(t *testing.T) {
+	want := map[string][]string{
+		"bing_images.html":      {"q=rust+programming", "first=1&", "count=35"},
+		"bing_images_p2.html":   {"q=rust+programming", "first=36&", "count=35"},
+		"bing_images_none.html": {"q=" + strings.ReplaceAll(defaultNoResults, " ", "+"), "first=1&", "count=35"},
+	}
+	for _, tg := range selected(&config{engines: []string{bing.Name}}, false) {
+		parts, ok := want[tg.file]
+		if !ok {
+			continue
+		}
+		delete(want, tg.file)
+		got, err := tg.build(defaultQuery, defaultNoResults)
+		if err != nil {
+			t.Errorf("%s: %v", tg.file, err)
+			continue
+		}
+		q := query(defaultQuery, engine.Images, 1)
+		switch tg.file {
+		case "bing_images_p2.html":
+			q.Page = 2
+		case "bing_images_none.html":
+			q.Text = defaultNoResults
+		}
+		if own, _ := bing.BuildRequest(q); own == nil || own.URL != got.URL {
+			t.Errorf("%s: %s is not the engine's own request", tg.file, got.URL)
+		}
+		for _, part := range parts {
+			if !strings.Contains(got.URL, part) {
+				t.Errorf("%s: %s lacks %s", tg.file, got.URL, part)
+			}
+		}
+	}
+	for file := range want {
+		t.Errorf("the capture has no target %s", file)
 	}
 }
 
@@ -221,13 +263,18 @@ func TestCaptureWritesRawAndScrubbed(t *testing.T) {
 	if !bytes.Contains(got, []byte(`data-settings="`+settings("en-us")+`"`)) {
 		t.Errorf("the market in the encoded block was not set to en-us:\n%s", got)
 	}
-	if names, _ := os.ReadDir(filepath.Join(cfg.out, "scrubbed")); len(names) != 3 {
-		t.Errorf("want 3 scrubbed bing files, got %d", len(names))
+	names, _ := os.ReadDir(filepath.Join(cfg.out, "scrubbed"))
+	var got5 []string
+	for _, n := range names {
+		got5 = append(got5, n.Name())
+	}
+	if want := "bing_images.html bing_images_none.html bing_images_p2.html bing_web.html bing_web_none.html"; strings.Join(got5, " ") != want {
+		t.Errorf("scrubbed bing files: %s, want %s", strings.Join(got5, " "), want)
 	}
 	// The encoded block is counted, the long random value is listed for
 	// each page, and the page is still written.
-	if n := strings.Count(errOut.String(), "base64 JSON blocks: 1, 1 changed; random values left: 2 (1x data-settings, 1x data-x)"); n != 3 {
-		t.Errorf("listed %d times, want 3:\n%s", n, errOut.String())
+	if n := strings.Count(errOut.String(), "base64 JSON blocks: 1, 1 changed; random values left: 2 (1x data-settings, 1x data-x)"); n != 5 {
+		t.Errorf("listed %d times, want 5:\n%s", n, errOut.String())
 	}
 }
 
@@ -248,7 +295,7 @@ func TestOpaqueReport(t *testing.T) {
 func TestCaptureFailsOnFetchError(t *testing.T) {
 	cfg, cl, errOut := newTestConfig(t)
 	cl.made[plainMode], cl.errs[plainMode] = nil, errors.New("no network")
-	if err := capture(context.Background(), cfg, cl); err == nil || !strings.Contains(err.Error(), "3 of 3 failed") {
+	if err := capture(context.Background(), cfg, cl); err == nil || !strings.Contains(err.Error(), "5 of 5 failed") {
 		t.Errorf("err = %v", err)
 	}
 	if !strings.Contains(errOut.String(), "no network") {
