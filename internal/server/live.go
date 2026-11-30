@@ -166,6 +166,8 @@ func newSearcher(cfg *config.Config, es func() *engineSet, s *Server) *search.Se
 	for id, e := range cfg.Engines {
 		weights[id] = e.Weight
 	}
+	cache := search.NewCache[*search.Results](cfg.Search.CacheTTL.Std(), cfg.Search.CacheEntries)
+	cache.Bound(int64(cfg.Search.CacheMB)<<20, (*search.Results).MemSize)
 	return &search.Searcher{
 		FanOut: &search.FanOut{
 			Timeout: cfg.Search.Timeout.Std(),
@@ -173,7 +175,7 @@ func newSearcher(cfg *config.Config, es func() *engineSet, s *Server) *search.Se
 			Take:    func(id string) bool { return es().takeToken(id) },
 		},
 		Ranking:    search.Ranking{Method: cfg.Search.Ranking, Weights: weights, Order: cfg.Search.Order},
-		Cache:      search.NewCache[*search.Results](cfg.Search.CacheTTL.Std(), cfg.Search.CacheEntries),
+		Cache:      cache,
 		Log:        s.log,
 		LogQueries: cfg.Server.LogQueries,
 		Health:     s.health,

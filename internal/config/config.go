@@ -62,6 +62,10 @@ type ServerConfig struct {
 	LogQueries     bool     `toml:"log_queries"`
 }
 
+// MaxCacheMB is the largest search.cache_mb: 64 GB, far above any use and
+// below where the count of bytes would overflow.
+const MaxCacheMB = 1 << 16
+
 // SearchConfig is the [search] section.
 type SearchConfig struct {
 	Timeout      Duration `toml:"timeout"`
@@ -69,6 +73,13 @@ type SearchConfig struct {
 	Order        []string `toml:"order"`
 	CacheTTL     Duration `toml:"cache_ttl"`
 	CacheEntries int      `toml:"cache_entries"`
+	// CacheMB bounds the memory of the kept searches, in megabytes, on
+	// top of CacheEntries: a page of image results is some 15 times a
+	// page of web results. 0 means no bound by size.
+	CacheMB int `toml:"cache_mb"`
+	// ImagesMax is the most pictures one images page shows. 0 means no
+	// limit.
+	ImagesMax int `toml:"images_max"`
 	// SaveFailedPages keeps a copy of each page an engine's parser did
 	// not understand in <imgproxy.cache_dir>/debug, newest 5 for each
 	// engine. The pages hold search text.
@@ -233,6 +244,7 @@ func Defaults() *Config {
 			Order:        []string{"brave", "bing", "duckduckgo", "mojeek"},
 			CacheTTL:     Duration(10 * time.Minute),
 			CacheEntries: 500,
+			CacheMB:      32,
 		},
 		Outbound: OutboundConfig{
 			Client: "plain",
@@ -528,6 +540,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Search.CacheEntries < 0 {
 		add("search.cache_entries %d: must not be negative", c.Search.CacheEntries)
+	}
+	if c.Search.CacheMB < 0 || c.Search.CacheMB > MaxCacheMB {
+		add("search.cache_mb %d: want 0 (no bound by size) to %d", c.Search.CacheMB, MaxCacheMB)
+	}
+	if c.Search.ImagesMax < 0 {
+		add("search.images_max %d: must not be negative; 0 means no limit", c.Search.ImagesMax)
 	}
 
 	if !validClient(c.Outbound.Client) {

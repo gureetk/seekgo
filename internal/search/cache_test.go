@@ -167,3 +167,100 @@ func TestKeyFor(t *testing.T) {
 		}
 	}
 }
+
+// A cache bounded by size drops the least recently used values, and counts
+// what it keeps.
+func TestCacheBoundBySize(t *testing.T) {
+	c := NewCache[string](time.Hour, 100)
+	c.Bound(10, func(v string) int { return len(v) })
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	c.now = clk.now
+	ctx := context.Background()
+	for _, k := range []Key{"a", "b", "c"} {
+		c.Do(ctx, k, fixed("333"))
+	}
+	if c.Len() != 3 || c.Bytes() != 9 {
+		t.Fatalf("three values of 3: Len %d, Bytes %d", c.Len(), c.Bytes())
+	}
+	c.Get("a") // a is now the most recent; b is the oldest
+	c.Do(ctx, "d", fixed("55555"))
+	if c.Len() != 2 || c.Bytes() != 8 {
+		t.Errorf("after a value of 5: Len %d, Bytes %d, want 2 and 8", c.Len(), c.Bytes())
+	}
+	for k, want := range map[Key]bool{"a": true, "b": false, "c": false, "d": true} {
+		if _, ok := c.Get(k); ok != want {
+			t.Errorf("%s kept: %v, want %v", k, ok, want)
+		}
+	}
+
+	// A value over the bound on its own is not kept, and pushes nothing out.
+	if v, shared, _ := c.Do(ctx, "big", fixed("12345678901")); v != "12345678901" || shared {
+		t.Errorf("a value over the bound: %q %v", v, shared)
+	}
+	if _, ok := c.Get("big"); ok || c.Len() != 2 || c.Bytes() != 8 {
+		t.Errorf("after a value over the bound: Len %d, Bytes %d", c.Len(), c.Bytes())
+	}
+	// One of exactly the bound is kept alone.
+	c.Do(ctx, "full", fixed("1234567890"))
+	if _, ok := c.Get("full"); !ok || c.Len() != 1 || c.Bytes() != 10 {
+		t.Errorf("after a value of the bound: Len %d, Bytes %d", c.Len(), c.Bytes())
+	}
+
+	// An expired value gives its bytes back when it is looked at, and a
+	// new value for a key replaces the old one's count.
+	clk.add(2 * time.Hour)
+	if _, ok := c.Get("full"); ok || c.Bytes() != 0 || c.Len() != 0 {
+		t.Errorf("after the TTL: Len %d, Bytes %d", c.Len(), c.Bytes())
+	}
+	c.Do(ctx, "k", fixed("55555"))
+	clk.add(2 * time.Hour)
+	c.Do(ctx, "k", fixed("22"))
+	if c.Len() != 1 || c.Bytes() != 2 {
+		t.Errorf("after a new value for a key: Len %d, Bytes %d", c.Len(), c.Bytes())
+	}
+}
+
+// The count still bounds a cache that is bounded by size, and a bound of 0
+// is none.
+func TestCacheBoundBySizeAndCount(t *testing.T) {
+	ctx := context.Background()
+	c := NewCache[string](time.Hour, 2)
+	c.Bound(1000, func(v string) int { return len(v) })
+	for _, k := range []Key{"a", "b", "c"} {
+		c.Do(ctx, k, fixed("x"))
+	}
+	if _, ok := c.Get("a"); ok || c.Len() != 2 || c.Bytes() != 2 {
+		t.Errorf("the count: Len %d, Bytes %d", c.Len(), c.Bytes())
+	}
+
+	for _, off := range []func(*Cache[string]){
+		func(c *Cache[string]) {},
+		func(c *Cache[string]) { c.Bound(0, func(v string) int { return len(v) }) },
+		func(c *Cache[string]) { c.Bound(-1, func(v string) int { return len(v) }) },
+		func(c *Cache[string]) { c.Bound(5, nil) },
+	} {
+		c := NewCache[string](time.Hour, 10)
+		off(c)
+		for _, k := range []Key{"a", "b", "c"} {
+			c.Do(ctx, k, fixed("a long value"))
+		}
+		if c.Len() != 3 || c.Bytes() != 0 {
+			t.Errorf("no bound by size: Len %d, Bytes %d", c.Len(), c.Bytes())
+		}
+	}
+}
+
+// The searcher's cache counts a search by Results.MemSize.
+func TestCacheBoundResults(t *testing.T) {
+	page := &Results{Results: make([]engine.Result, 100)}
+	size := page.MemSize()
+	c := NewCache[*Results](time.Hour, 500)
+	c.Bound(int64(3*size+size/2), (*Results).MemSize)
+	ctx := context.Background()
+	for _, k := range []Key{"a", "b", "c", "d", "e"} {
+		c.Do(ctx, k, func(context.Context) (*Results, bool) { return page, true })
+	}
+	if c.Len() != 3 || c.Bytes() != int64(3*size) {
+		t.Errorf("Len %d, Bytes %d, want 3 and %d", c.Len(), c.Bytes(), 3*size)
+	}
+}

@@ -191,6 +191,14 @@ is left out of a search and listed as `rate capped` until a token comes
 back. That is not an error and does not count against its health.
 Searches answered from the cache take no token.
 
+A finished search in which every engine answered is kept in memory for
+`search.cache_ttl` (default `"10m"`), and an identical search in that
+time is answered from it. The cache holds at most `search.cache_entries`
+searches (500) and at most `search.cache_mb` megabytes (32), and drops
+the least recently used first. The second bound is there for image
+searches: a page of image results takes about 150 KB, a page of web
+results about 11 KB. `cache_mb = 0` switches the bound by size off.
+
 Engines can go through a proxy (HTTP or SOCKS5).
 
 Brave web search is not in this version, because since 2026-11-11 Brave
@@ -254,6 +262,11 @@ browser allows itself; Brave's thumbnails all come from one host. Bing
 gets the safe-search level as `adlt`, as its web search does, and Brave
 gets it in its `safesearch` cookie. The level is `moderate` until the
 preferences page arrives.
+
+A first page can hold about 230 pictures. `search.images_max` (default
+`0`, no limit) is the most one images page shows: above 0, the page
+keeps its first pictures in ranking order and leaves the rest out. The
+JSON answer is not cut.
 
 ## Infoboxes
 
@@ -398,6 +411,8 @@ proxy in `server.trusted_proxies` (`["127.0.0.1"]` for one on the same
 host). For a trusted peer, Seekgo reads `X-Forwarded-For` from right to
 left, skips the trusted proxies, and takes the first other address:
 entries further left are the client's to write, and are not believed.
+An entry may carry a port, as some proxies write it (`203.0.113.7:4711`,
+`[2001:db8::1]:4711`); the port is dropped.
 `X-Forwarded-For` from a peer that is not trusted is ignored, with one
 warning in the log for each start. No visitor's address is ever logged.
 
@@ -446,8 +461,12 @@ server's own cost. `scripts/measure.sh` gets the figures for your host.
 | One search, start to finish | 12 ms |
 | One cached page of web results (23 results) | 11 KB |
 | One cached page of image results (234 pictures) | 153 KB |
-| 500 cached pages of image results | 78 MB of heap, 115 MB resident |
+| After 500 more image searches | 63 MB, with a peak of 101 MB: the cache stops at 32 MB, 214 pages |
 | The image proxy with 8 pictures of 5 MB in flight, its limits | about 100 MB more while they last |
+
+The search cache is what grows with use, and `search.cache_mb` bounds
+it. With `cache_mb = 0`, 500 cached pages of image results took 78 MB of
+heap: 115 MB resident, with a peak of 193 MB.
 
 With `GOGC=50` and `GOMEMLIMIT=40MiB` in the service's environment, the
 same run stays at 40 MB after 100 searches and peaks at 48 MB, and each

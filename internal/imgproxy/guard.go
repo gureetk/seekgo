@@ -53,16 +53,18 @@ var blockedPrefixes = func() []netip.Prefix {
 		"240.0.0.0/4",        // reserved, and 255.255.255.255
 		"169.254.169.254/32", // cloud metadata, also link-local
 		// IPv6
-		"::/96",         // IPv4-compatible (deprecated), with :: and ::1
-		"100::/64",      // discard
-		"2001::/32",     // Teredo, which tunnels to an embedded IPv4
-		"2001:db8::/32", // documentation
-		"2001:10::/28",  // ORCHID
-		"2001:20::/28",  // ORCHIDv2
-		"2002::/16",     // 6to4, which tunnels to an embedded IPv4
-		"3fff::/20",     // documentation
-		"5f00::/16",     // segment routing SIDs
-		"fec0::/10",     // site-local (deprecated)
+		"::/96",          // IPv4-compatible (deprecated), with :: and ::1
+		"64:ff9b:1::/48", // local-use NAT64, RFC 8215: a gateway on the host's own network
+		"100::/64",       // discard
+		"2001::/32",      // Teredo, which tunnels to an embedded IPv4
+		"2001:2::/48",    // benchmarking, RFC 5180
+		"2001:db8::/32",  // documentation
+		"2001:10::/28",   // ORCHID
+		"2001:20::/28",   // ORCHIDv2
+		"2002::/16",      // 6to4, which tunnels to an embedded IPv4
+		"3fff::/20",      // documentation
+		"5f00::/16",      // segment routing SIDs
+		"fec0::/10",      // site-local (deprecated)
 	} {
 		out = append(out, netip.MustParsePrefix(s))
 	}
@@ -70,7 +72,9 @@ var blockedPrefixes = func() []netip.Prefix {
 }()
 
 // nat64 is the well-known NAT64 prefix. An address in it stands for the
-// IPv4 address in its last 32 bits, which is checked in its place.
+// IPv4 address in its last 32 bits, which is checked in its place. The
+// local-use prefix 64:ff9b:1::/48 is refused whole instead: where the
+// IPv4 address sits in it depends on the network's own gateway.
 var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 
 // Blocked reports whether the proxy must not connect to a. It blocks

@@ -31,12 +31,20 @@ func TestBlocked(t *testing.T) {
 		"2002:7f00:1::1", "2001:0:4136:e378::1",
 		// other special IPv6
 		"100::1", "2001:10::1", "2001:20::1", "fec0::1", "5f00::1",
+		// local-use NAT64, whatever it carries: a public IPv4 address, a
+		// private one, and the ends of the range
+		"64:ff9b:1::", "64:ff9b:1::808:808", "64:ff9b:1::a00:1", "64:ff9b:1:ffff:ffff:ffff:ffff:ffff",
+		"64:ff9b:1:0:8:808:800::", // 8.8.8.8 as a /64 gateway embeds it
+		// benchmarking
+		"2001:2::", "2001:2::1", "2001:2:0:ffff:ffff:ffff:ffff:ffff",
 	}
 	allowed := []string{
 		"8.8.8.8", "1.1.1.1", "151.101.1.69", "204.79.197.200", "172.15.255.255", "172.32.0.1",
 		"100.63.255.255", "100.128.0.1", "169.255.0.1", "11.0.0.1",
 		"2606:4700:4700::1111", "2a04:4e42::645", "2620:1ec:c11::200",
 		"::ffff:8.8.8.8", "64:ff9b::808:808",
+		// just outside the two ranges
+		"64:ff9b:2::808:808", "64:ff9b:0:1::808:808", "2001:2:1::1", "2001:3::1", "2001:1:ffff:ffff:ffff:ffff:ffff:ffff",
 	}
 	for _, s := range blocked {
 		if !Blocked(netip.MustParseAddr(s)) {
@@ -130,6 +138,8 @@ func TestControlAddr(t *testing.T) {
 		"not an address":           false,
 		"[fe80::1%eth0]:443":       false,
 		"[64:ff9b::a00:1]:443":     false,
+		"[64:ff9b:1::808:808]:443": false,
+		"[2001:2::1]:80":           false,
 		"[64:ff9b::808:808]:443":   true,
 		"[::ffff:151.101.1.69]:80": true,
 	} {

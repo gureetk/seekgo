@@ -28,6 +28,12 @@ order = ["brave", "bing", "duckduckgo", "mojeek"]
 # How long a finished search is kept, and how many are kept.
 cache_ttl = "10m"
 cache_entries = 500
+# The most memory the kept searches may take, in megabytes: a page of
+# image results takes about 150 KB. 0 means no bound by size.
+cache_mb = 32
+# The most pictures one images page shows. 0 means no limit: a first page
+# can hold about 230.
+images_max = 0
 # Keep pages a parser did not understand in <imgproxy.cache_dir>/debug,
 # newest 5 for each engine. The pages hold search text.
 save_failed_pages = false
