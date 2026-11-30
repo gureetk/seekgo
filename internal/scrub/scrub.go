@@ -4,7 +4,8 @@
 // bodies: IP addresses, cookie values, session tokens and places. It
 // follows the scrub rules of the M3 brief (the director's capture tool,
 // version 0.4), the additions of the M4 brief (version 0.6), those of the
-// M8 brief (version 0.7) and rules 11 to 18 of the M8b brief.
+// M8 brief (version 0.7), rules 11 to 18 of the M8b brief and the
+// Startpage rules of the M15 brief (version 0.8, see startpage.go).
 //
 // Use it in two passes over all the pages of one run: Learn every page
 // (and AddCookieValues for every Set-Cookie value seen), then Scrub each.
@@ -182,6 +183,7 @@ func (s *Scrubber) learnText(body string, inBlock bool) {
 	eachClickP(body, long)
 	eachGoToken(body, long)
 	eachIssuedValue(body, long)
+	startpageValues(body, long)
 	eachField(body, isPlaceField, func(name string, v span) {
 		s.learnPlaceField(name, v.text(body))
 	})
@@ -191,6 +193,7 @@ func (s *Scrubber) learnText(body string, inBlock bool) {
 		}
 	})
 	s.learnLocale(body)
+	s.learnStartpageCountries(body)
 	if inBlock {
 		s.learnMarkets(body)
 	}
@@ -259,10 +262,12 @@ func (s *Scrubber) scrubText(body string, local []string, inBlock bool) string {
 		eachIssuedValue(body, fn)
 		eachElementID(body, func(_ string, v span) { fn(v) })
 		eachClock(body, fn)
+		startpageValues(body, fn)
 	})
 	body = replaceFixes(body, func(fn func(fix)) {
 		eachPlaceFix(body, fn)
 		eachAltchaFix(body, fn)
+		eachStartpageFix(body, fn)
 		if inBlock {
 			eachMarketFix(body, fn)
 		}
@@ -488,12 +493,15 @@ var (
 
 // eachInputValue calls fn with the value of every hidden input whose
 // value looks opaque, and of every input named like a session token (such
-// as vqd).
+// as vqd). The inputs of plainInputs are left alone.
 func eachInputValue(s string, fn func(span)) {
 	for _, m := range inputRe.FindAllStringIndex(s, -1) {
 		tag := s[m[0]:m[1]]
 		named := false
 		if n := inputNameRe.FindStringSubmatch(tag); n != nil {
+			if plainInputs[strings.ToLower(n[1])] {
+				continue
+			}
 			named = isTokenName(n[1])
 		}
 		hidden := hiddenRe.MatchString(tag)
