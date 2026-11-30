@@ -28,24 +28,42 @@ func readFixture(t *testing.T, name string) []byte {
 	return b
 }
 
-// The saved challenge, as Mojeek served it, solves with counter 273.
-func TestSolveSavedChallenge(t *testing.T) {
-	c, err := ParseChallenge(readFixture(t, "challenge.plain.json"))
+// syntheticCounter solves the hand-made challenge,
+// testdata/mojeek/challenge_synthetic.json. It has the saved challenge's
+// algorithm, cost and key length, with made-up values.
+const syntheticCounter = 517
+
+// The hand-made challenge solves with syntheticCounter.
+func TestSolveSyntheticChallenge(t *testing.T) {
+	c, err := ParseChallenge(readFixture(t, "challenge_synthetic.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := c.Parameters; p.Algorithm != "PBKDF2/SHA-256" || p.Cost != 8000 || p.KeyLength != 32 {
+	if p := c.Parameters; p.Algorithm != "PBKDF2/SHA-256" || p.Cost != 8000 || p.KeyLength != 32 || len(p.KeyPrefix) != 32 {
 		t.Fatalf("parameters %+v", p)
 	}
 	s, err := Solve(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Counter != 273 {
-		t.Errorf("counter %d, want 273", s.Counter)
+	if s.Counter != syntheticCounter {
+		t.Errorf("counter %d, want %d", s.Counter, syntheticCounter)
 	}
 	if len(s.DerivedKey) != 64 || !strings.HasPrefix(s.DerivedKey, c.Parameters.KeyPrefix) {
 		t.Errorf("derived key %q does not start with the key prefix %q", s.DerivedKey, c.Parameters.KeyPrefix)
+	}
+}
+
+// The saved challenge, scrubbed, has the shape that ParseChallenge reads:
+// its values are masked, so no counter solves it.
+func TestParseSavedChallenge(t *testing.T) {
+	c, err := ParseChallenge(readFixture(t, "challenge.plain.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := c.Parameters
+	if p.Algorithm != "PBKDF2/SHA-256" || p.Cost != 8000 || p.KeyLength != 32 || len(p.KeyPrefix) != 32 || len(p.Nonce) != 32 || len(p.Salt) != 32 {
+		t.Errorf("parameters %+v", p)
 	}
 }
 
@@ -56,7 +74,7 @@ func TestVerifyPayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, err := VerifyPayload(c, Solution{Counter: 273, DerivedKey: "68f6"}, 150)
+	enc, err := VerifyPayload(c, Solution{Counter: 42, DerivedKey: "abcd"}, 150)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +92,7 @@ func TestVerifyPayload(t *testing.T) {
 	if !bytes.Equal(got.Challenge, bytes.TrimSpace(body)) {
 		t.Errorf("challenge changed on the way back:\n%s", got.Challenge)
 	}
-	want := map[string]any{"counter": 273.0, "derivedKey": "68f6", "time": 150.0}
+	want := map[string]any{"counter": 42.0, "derivedKey": "abcd", "time": 150.0}
 	if len(got.Solution) != len(want) {
 		t.Errorf("solution %v, want %v", got.Solution, want)
 	}

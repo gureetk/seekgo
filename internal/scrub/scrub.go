@@ -3,8 +3,8 @@
 // Package scrub removes what identifies the capturing host from fixture
 // bodies: IP addresses, cookie values, session tokens and places. It
 // follows the scrub rules of the M3 brief (the director's capture tool,
-// version 0.4), the additions of the M4 brief (version 0.6) and those of
-// the M8 brief (version 0.7).
+// version 0.4), the additions of the M4 brief (version 0.6), those of the
+// M8 brief (version 0.7) and rules 11 to 18 of the M8b brief.
 //
 // Use it in two passes over all the pages of one run: Learn every page
 // (and AddCookieValues for every Set-Cookie value seen), then Scrub each.
@@ -63,10 +63,6 @@ type Options struct {
 type Page struct {
 	Name string
 	Body []byte
-	// Exempt pages skip the session-token rules. Mojeek's challenge file
-	// is exempt, because the solver test needs it as it came. The IP,
-	// cookie and place rules still apply.
-	Exempt bool
 }
 
 // Scrubber holds what was learned from all the pages of a run.
@@ -76,6 +72,7 @@ type Scrubber struct {
 	tokens    map[string]bool
 	places    map[string]bool
 	countries map[string]bool
+	blocks    map[string][2]int // per page: encoded blocks found, changed
 }
 
 // New returns an empty Scrubber.
@@ -86,7 +83,15 @@ func New(opts Options) *Scrubber {
 		tokens:    map[string]bool{},
 		places:    map[string]bool{},
 		countries: map[string]bool{},
+		blocks:    map[string][2]int{},
 	}
+}
+
+// EncodedBlocks returns how many base64 blocks that decode to JSON the
+// last Scrub of the page named name found, and how many it changed.
+func (s *Scrubber) EncodedBlocks(name string) (found, changed int) {
+	b := s.blocks[name]
+	return b[0], b[1]
 }
 
 // Mask returns s with every digit turned into 0, every hex letter into a
@@ -145,29 +150,38 @@ func (s *Scrubber) AddCookieValues(values ...string) {
 
 var cookieParts = regexp.MustCompile(`[&=|:;,.\s]+`)
 
-// Learn collects token values, place names and countries from a page.
+// Learn collects token values, place names and countries from a page,
+// and from the JSON of its encoded blocks.
 func (s *Scrubber) Learn(p Page) {
 	body := string(p.Body)
-	if !p.Exempt {
-		addToken := func(v string, minLen int) {
-			if utf8.RuneCountInString(v) >= minLen && isSecret(v) {
-				s.tokens[v] = true
-			}
-		}
-		long := func(v span) { addToken(v.text(body), minTokenGlobal) }
-		eachField(body, isTokenName, func(_ string, v span) { long(v) })
-		eachURLParam(body, func(name string, v span) {
-			if isTokenName(name) {
-				long(v)
-			}
-		})
-		eachInputValue(body, func(v span) {
-			addToken(v.text(body), 1)
-		})
-		eachChallengeValue(body, long)
-		eachClickP(body, long)
-		eachGoToken(body, long)
+	s.learnText(body, false)
+	for _, b := range findBlocks(body) {
+		s.learnText(b.json(), true)
 	}
+}
+
+// learnText is Learn for one text: a page, or the JSON of an encoded block
+// (inBlock), where market fields teach countries too.
+func (s *Scrubber) learnText(body string, inBlock bool) {
+	addToken := func(v string, minLen int) {
+		if utf8.RuneCountInString(v) >= minLen && isSecret(v) {
+			s.tokens[v] = true
+		}
+	}
+	long := func(v span) { addToken(v.text(body), minTokenGlobal) }
+	eachField(body, isTokenName, func(_ string, v span) { long(v) })
+	eachURLParam(body, func(name string, v span) {
+		if isURLTokenName(name) {
+			long(v)
+		}
+	})
+	eachInputValue(body, func(v span) {
+		addToken(v.text(body), 1)
+	})
+	eachChallengeValue(body, long)
+	eachClickP(body, long)
+	eachGoToken(body, long)
+	eachIssuedValue(body, long)
 	eachField(body, isPlaceField, func(name string, v span) {
 		s.learnPlaceField(name, v.text(body))
 	})
@@ -177,6 +191,9 @@ func (s *Scrubber) Learn(p Page) {
 		}
 	})
 	s.learnLocale(body)
+	if inBlock {
+		s.learnMarkets(body)
+	}
 }
 
 // addPlace records a place name and each comma-separated part of it. The
@@ -195,48 +212,72 @@ func (s *Scrubber) addPlace(v string) {
 }
 
 // Scrub returns the scrubbed body, or an error if the check after the
-// scrub still finds something.
+// scrub still finds something. The JSON of each encoded block is scrubbed
+// first, with the same rules, and encoded again when it changed.
 func (s *Scrubber) Scrub(p Page) ([]byte, error) {
 	body := string(p.Body)
-	var nonces []string // hunted in this page only
-	if !p.Exempt {
-		nonces = pageNonces(body)
+	blocks := findBlocks(body)
+	// Values hunted in this page only: the page's and its blocks'.
+	local := pageValues(body)
+	for _, b := range blocks {
+		local = append(local, pageValues(b.json())...)
 	}
+	body, found, changed := scrubBlocks(body, blocks, func(j string) string {
+		return s.scrubText(j, local, true)
+	})
+	s.blocks[p.Name] = [2]int{found, changed}
+	body = s.scrubText(body, local, false)
 
+	out := []byte(body)
+	if err := s.check(p, out, local); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// scrubText applies every rule to one text: a page, or the JSON of an
+// encoded block (inBlock), where market fields are places too. local are
+// the values hunted in this page only.
+func (s *Scrubber) scrubText(body string, local []string, inBlock bool) string {
 	// Fields in place: tokens, then places. A token value under
 	// minTokenGlobal characters stays, in a field or a URL parameter.
-	if !p.Exempt {
-		body = maskSpans(body, func(fn func(span)) {
-			long := func(v span) {
-				if utf8.RuneCountInString(v.text(body)) >= minTokenGlobal {
-					fn(v)
-				}
+	body = maskSpans(body, func(fn func(span)) {
+		long := func(v span) {
+			if utf8.RuneCountInString(v.text(body)) >= minTokenGlobal {
+				fn(v)
 			}
-			eachField(body, isTokenName, func(_ string, v span) { long(v) })
-			eachURLParam(body, func(name string, v span) {
-				if isTokenName(name) {
-					long(v)
-				}
-			})
-			eachInputValue(body, fn)
-			eachChallengeValue(body, fn)
-			requestValues(body, fn)
+		}
+		eachField(body, isTokenName, func(_ string, v span) { long(v) })
+		eachURLParam(body, func(name string, v span) {
+			if isURLTokenName(name) {
+				long(v)
+			}
 		})
-	}
-	body = replaceFixes(body, func(fn func(fix)) { eachPlaceFix(body, fn) })
+		eachInputValue(body, fn)
+		eachChallengeValue(body, fn)
+		requestValues(body, fn)
+		eachIssuedValue(body, fn)
+		eachElementID(body, func(_ string, v span) { fn(v) })
+		eachClock(body, fn)
+	})
+	body = replaceFixes(body, func(fn func(fix)) {
+		eachPlaceFix(body, fn)
+		eachAltchaFix(body, fn)
+		if inBlock {
+			eachMarketFix(body, fn)
+		}
+	})
 	body = rewriteLocale(body)
 
-	// Values found anywhere, in every page, and this page's nonces.
+	// Values found anywhere, in every page, and this page's own.
 	var exact []string
 	for v := range s.cookies {
 		exact = append(exact, v)
 	}
-	if !p.Exempt {
-		for v := range s.tokens {
-			exact = append(exact, v)
-		}
-		exact = append(exact, nonces...)
+	for v := range s.tokens {
+		exact = append(exact, v)
 	}
+	exact = append(exact, local...)
 	body = replaceExact(body, exact)
 	words := make([]string, 0, len(s.places)+len(s.opts.Hide))
 	for v := range s.places {
@@ -249,21 +290,33 @@ func (s *Scrubber) Scrub(p Page) ([]byte, error) {
 
 	// Addresses last, so nothing above can bring one back.
 	body = s.replaceHostForms(body)
-	body = replaceIPs(body)
-
-	out := []byte(body)
-	if err := s.check(p, out, nonces); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return replaceIPs(body)
 }
 
 // Check reports what of the scrubbed body still identifies the host.
 func (s *Scrubber) Check(p Page, body []byte) error { return s.check(p, body, nil) }
 
 // check is Check, with values of the page itself that must be gone too.
+// The JSON of each encoded block is checked as well.
 func (s *Scrubber) check(p Page, body []byte, local []string) error {
 	b := string(body)
+	found := s.leftovers(b, local)
+	for _, blk := range findBlocks(b) {
+		for _, f := range s.leftovers(blk.json(), local) {
+			found = append(found, f+" in a base64 block")
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	slices.Sort(found)
+	found = slices.Compact(found)
+	return fmt.Errorf("scrub: %s still holds %s", p.Name, strings.Join(found, ", "))
+}
+
+// leftovers describes what of b still identifies the host, without the
+// values themselves.
+func (s *Scrubber) leftovers(b string, local []string) []string {
 	var found []string
 	eachIP(b, func(_, _ int, a netip.Addr) {
 		found = append(found, "address "+a.String())
@@ -276,24 +329,17 @@ func (s *Scrubber) check(p Page, body []byte, local []string) error {
 			found = append(found, fmt.Sprintf("cookie value (%d chars)", len(v)))
 		}
 	}
-	if !p.Exempt {
-		for v := range s.tokens {
-			if isSecret(v) && strings.Contains(b, v) {
-				found = append(found, fmt.Sprintf("token value (%d chars)", len(v)))
-			}
-		}
-		for _, v := range local {
-			if isSecret(v) && strings.Contains(b, v) {
-				found = append(found, fmt.Sprintf("nonce value (%d chars)", len(v)))
-			}
+	for v := range s.tokens {
+		if isSecret(v) && strings.Contains(b, v) {
+			found = append(found, fmt.Sprintf("token value (%d chars)", len(v)))
 		}
 	}
-	if len(found) == 0 {
-		return nil
+	for _, v := range local {
+		if isSecret(v) && strings.Contains(b, v) {
+			found = append(found, fmt.Sprintf("page value (%d chars)", len(v)))
+		}
 	}
-	slices.Sort(found)
-	found = slices.Compact(found)
-	return fmt.Errorf("scrub: %s still holds %s", p.Name, strings.Join(found, ", "))
+	return found
 }
 
 // span is a byte range of a body.

@@ -2,7 +2,6 @@
 package scrub
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -10,16 +9,15 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
 
 // Engines sometimes put settings in a base64 block, which the plain-text
 // rules never see: the Bing web pages held one whose market named the
-// capture's country. These tests decode every such block under testdata/.
-// Their messages never print what a block holds, because CI logs are as
-// public as the repo.
+// capture's country. These tests decode every such block under testdata/,
+// as the scrub does (rule 17, encoded.go). Their messages never print what
+// a block holds, because CI logs are as public as the repo.
 
 // encodedPlaceFields are JSON field names that name a market or a place.
 // In a committed page they may only hold one of placeOK.
@@ -27,63 +25,6 @@ var (
 	encodedPlaceFields = map[string]bool{"market": true, "mkt": true, "country": true, "region": true, "locale": true}
 	placeOK            = map[string]bool{"en-us": true, "en-US": true, "US": true, "us": true}
 )
-
-// reB64Run is a run of base64 characters, in either alphabet. A block
-// counts from minBlock characters, its padding included.
-var reB64Run = regexp.MustCompile(`[A-Za-z0-9+/_-]{20,}={0,2}`)
-
-const minBlock = 24
-
-// decodeB64 decodes s in whichever alphabet it uses, with or without
-// padding. A block that ends inside a longer run keeps its value as a
-// prefix of the result.
-func decodeB64(s []byte) ([]byte, bool) {
-	s = bytes.TrimRight(s, "=")
-	std := bytes.ContainsAny(s, "+/")
-	url := bytes.ContainsAny(s, "-_")
-	if std && url {
-		return nil, false
-	}
-	if len(s)%4 == 1 {
-		s = s[:len(s)-1]
-	}
-	enc := base64.RawStdEncoding
-	if url {
-		enc = base64.RawURLEncoding
-	}
-	out := make([]byte, enc.DecodedLen(len(s)))
-	n, err := enc.Decode(out, s)
-	return out[:n], err == nil
-}
-
-// jsonBlocks calls fn for each base64 block in b that decodes to a JSON
-// object or array, with the block's offset, the decoded JSON and its value.
-// A block can start inside a longer run, so each place where an encoded
-// object ("ey", "ew") or array ("W") can begin is tried too.
-func jsonBlocks(b []byte, fn func(off int, raw []byte, v any)) {
-	for _, loc := range reB64Run.FindAllIndex(b, -1) {
-		run := b[loc[0]:loc[1]]
-		for i := 0; len(run)-i >= minBlock; i++ {
-			if i > 0 && !(run[i] == 'W' || run[i] == 'e' && (run[i+1] == 'y' || run[i+1] == 'w')) {
-				continue
-			}
-			raw, ok := decodeB64(run[i:])
-			if !ok {
-				continue
-			}
-			dec := json.NewDecoder(bytes.NewReader(raw))
-			var v any
-			if dec.Decode(&v) != nil {
-				continue
-			}
-			switch v.(type) {
-			case map[string]any, []any:
-				fn(loc[0]+i, raw[:dec.InputOffset()], v)
-				i = len(run) // one block per run
-			}
-		}
-	}
-}
 
 // placeProblems walks a decoded value and describes each place field that
 // holds anything but placeOK, without its value.
@@ -113,19 +54,24 @@ func placeProblems(v any, path string, seen *int, out *[]string) {
 // encodedProblems checks the JSON base64 blocks of one page. It returns
 // the problems found, the number of blocks and the number of place fields.
 func encodedProblems(name string, b []byte) (problems []string, blocks, fields int) {
-	jsonBlocks(b, func(off int, raw []byte, v any) {
+	for _, blk := range findBlocks(string(b)) {
 		blocks++
+		var v any
+		if err := json.Unmarshal([]byte(blk.json()), &v); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: base64 block at byte %d: not JSON", name, blk.start))
+			continue
+		}
 		var out []string
 		placeProblems(v, "", &fields, &out)
 		ips := 0
-		eachIP(string(raw), func(int, int, netip.Addr) { ips++ })
+		eachIP(blk.json(), func(int, int, netip.Addr) { ips++ })
 		if ips > 0 {
 			out = append(out, fmt.Sprintf("%d public IP address(es)", ips))
 		}
 		for _, p := range out {
-			problems = append(problems, fmt.Sprintf("%s: base64 block at byte %d: %s", name, off, p))
+			problems = append(problems, fmt.Sprintf("%s: base64 block at byte %d: %s", name, blk.start, p))
 		}
-	})
+	}
 	return problems, blocks, fields
 }
 

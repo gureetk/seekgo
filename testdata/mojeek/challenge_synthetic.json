@@ -1,0 +1,1 @@
+{"parameters":{"algorithm":"PBKDF2/SHA-256","cost":8000,"keyLength":32,"keyPrefix":"5342c996507a830f4d3ad854e094fd12","nonce":"c0ffee00c0ffee11c0ffee22c0ffee33","salt":"5a175a175a175a175a175a175a175a17","keySignature":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","expiresAt":0},"signature":"fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"}

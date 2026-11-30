@@ -65,7 +65,7 @@ func TestDuckDuckGoAnomalyURL(t *testing.T) {
 	out := run(t, Options{}, nil, Page{Name: "ddg", Body: []byte(body)})[0]
 	mustNotContain(t, out, gk, "4f1a9c2e7b-Zx9", "Qm9vbGVhbg", "aB3")
 	mustContain(t, out,
-		"anomaly.js?sv=html&cc=sre&ti=1764400000&gk=a0aa0aaaaa0aaa00aa00aaa00000a000&p=0a0a0a0a0a-Xx0&o=Xx0xaXXxax%0A%0A&ct=XX&s=1",
+		"anomaly.js?sv=html&cc=sre&ti=0000000000&gk=a0aa0aaaaa0aaa00aa00aaa00000a000&p=0a0a0a0a0a-Xx0&o=Xx0xaXXxax%0A%0A&ct=XX&s=1", // ti: rule 13 of M8b
 		"anomaly.js?gk=a0aa0aaaaa0aaa00aa00aaa00000a000&amp;p=aA0&amp;o=xxxx",
 		`var key="a0aa0aaaaa0aaa00aa00aaa00000a000"`, // the same value elsewhere
 		"/lite/?q=x&p=1&o=json")
@@ -79,7 +79,7 @@ func TestMarketAndCountryCode(t *testing.T) {
 	out := run(t, Options{}, nil, Page{Name: "bing", Body: []byte(bing)}, Page{Name: "ddg", Body: []byte(ddg)})
 	mustContain(t, out[0], "mkt=en-US&cc=US", "setmkt=en-us&amp;cc=us", "mkt=en-US&cc=FR")
 	mustNotContain(t, out[0], "en-GB", "de-de", "cc=GB", "cc=gb")
-	mustContain(t, out[1], "cc=sre&ti=1", "cc=GBR")
+	mustContain(t, out[1], "cc=sre&ti=0", "cc=GBR") // ti is a clock (M8b rule 13)
 }
 
 func TestMarketTeachesCountry(t *testing.T) {
