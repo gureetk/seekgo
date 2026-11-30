@@ -48,6 +48,82 @@ func TestCacheTTL(t *testing.T) {
 	}
 }
 
+// search-3: a sweep drops the values that have expired, though nobody asks
+// for them, and gives their bytes back to the bound. The values that have
+// not expired stay, in their order.
+func TestCacheSweep(t *testing.T) {
+	c := NewCache[string](10*time.Minute, 10)
+	c.Bound(1000, func(v string) int { return len(v) })
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	c.now = clk.now
+	ctx := context.Background()
+	for _, k := range []Key{"a", "b", "c"} {
+		c.Do(ctx, k, fixed("value of "+string(k)))
+	}
+	clk.add(6 * time.Minute)
+	c.Do(ctx, "d", fixed("value of d"))
+	c.Get("a") // asking for a value does not make it live longer
+	if n := c.Sweep(); n != 0 || c.Len() != 4 {
+		t.Fatalf("a sweep before any value expired dropped %d, %d are left", n, c.Len())
+	}
+	clk.add(4 * time.Minute)
+	if c.Len() != 4 || c.Bytes() != 40 {
+		t.Fatalf("before the sweep: %d values, %d bytes", c.Len(), c.Bytes())
+	}
+	if n := c.Sweep(); n != 3 || c.Len() != 1 || c.Bytes() != 10 {
+		t.Errorf("the sweep dropped %d; %d values and %d bytes are left, want 3, 1 and 10", n, c.Len(), c.Bytes())
+	}
+	if v, ok := c.Get("d"); !ok || v != "value of d" {
+		t.Errorf("d after the sweep: %q %v", v, ok)
+	}
+	if _, ok := c.Get("a"); ok {
+		t.Error("a is still there after the sweep")
+	}
+	clk.add(6 * time.Minute)
+	if n := c.Sweep(); n != 1 || c.Len() != 0 || c.Bytes() != 0 {
+		t.Errorf("the last sweep dropped %d; %d values and %d bytes are left", n, c.Len(), c.Bytes())
+	}
+}
+
+// The timer sweeps by itself, and stops when it is told to: stop waits for
+// its goroutine, and calling it twice is harmless. A cache that keeps
+// nothing starts no timer.
+func TestCacheSweepTimer(t *testing.T) {
+	c := NewCache[string](10*time.Minute, 10)
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	c.now = clk.now
+	ctx := context.Background()
+	c.Do(ctx, "a", fixed("one"))
+	c.Do(ctx, "b", fixed("two"))
+	stop := c.sweepEvery(2 * time.Millisecond)
+	time.Sleep(20 * time.Millisecond)
+	if c.Len() != 2 {
+		t.Fatalf("the timer dropped values that had not expired: %d are left", c.Len())
+	}
+	clk.add(10 * time.Minute)
+	for deadline := time.Now().Add(5 * time.Second); c.Len() != 0; time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the timer did not sweep: %d values are left", c.Len())
+		}
+	}
+	stop()
+	stop()
+	// After stop nothing sweeps.
+	c.Do(ctx, "c", fixed("three"))
+	clk.add(10 * time.Minute)
+	time.Sleep(20 * time.Millisecond)
+	if c.Len() != 1 {
+		t.Errorf("a sweep ran after stop: %d values are left", c.Len())
+	}
+
+	// The real one: once in every TTL, and never without values to keep.
+	stop = NewCache[string](time.Hour, 10).StartSweep()
+	stop()
+	for _, off := range []*Cache[string]{NewCache[string](0, 10), NewCache[string](time.Hour, 0)} {
+		off.StartSweep()() // returns at once: there is no goroutine to wait for
+	}
+}
+
 func TestCacheLRU(t *testing.T) {
 	c := NewCache[string](time.Hour, 3)
 	ctx := context.Background()
