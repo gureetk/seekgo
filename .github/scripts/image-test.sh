@@ -67,6 +67,8 @@ grep -qx 'LICENSE' "$tmp/names.txt" || fail "no /LICENSE"
 grep -Eq '^-rwxr-xr-x .* seekgo$' "$tmp/files.txt" || fail "/seekgo is not an executable file"
 grep -Eq '^drwxr-x--- 65532/65532 .* var/cache/seekgo/$' "$tmp/files.txt" ||
 	fail "/var/cache/seekgo is not drwxr-x--- 65532:65532"
+grep -Eq '^drwxr-xr-x 0/0 .* var/$' "$tmp/files.txt" || fail "/var is not drwxr-xr-x 0:0"
+grep -Eq '^drwxr-xr-x 0/0 .* var/cache/$' "$tmp/files.txt" || fail "/var/cache is not drwxr-xr-x 0:0"
 if grep -Eq '^(bin|sbin|usr|lib|etc/ssl|etc/passwd)(/|$)' "$tmp/names.txt"; then
 	fail "the image holds a shell, libraries, certificates or a passwd file"
 fi
@@ -112,7 +114,8 @@ jq -e --arg proxy "$proxy" '.[0]
 	and .HostConfig.PortBindings["8087/tcp"][0].HostIp == "127.0.0.1"
 	and (.Config.Env | index("SEEKGO_OUTBOUND_PROXY=" + $proxy) != null)' "$tmp/container.json" >/dev/null ||
 	fail "the container does not have the settings of compose.yaml"
-docker top "$cid" -eo uid,args | grep -Eq '^ *65532 +/seekgo' || fail "/seekgo does not run as 65532"
+# docker top wants a pid column in the ps format.
+docker top "$cid" -eo pid,uid,args | grep -Eq '^ *[0-9]+ +65532 +/seekgo' || fail "/seekgo does not run as 65532"
 
 # The binary carries its own CA roots, and the proxy was the closed port.
 docker logs "$cid" >"$tmp/log" 2>&1 || true
