@@ -203,9 +203,12 @@ func TestCheckLooksInBlocks(t *testing.T) {
 	s.AddCookieValues("ABCDEFGHIJKLMNOP")
 	body := `<div data-x="` + base64.StdEncoding.EncodeToString([]byte(`{"v":"ABCDEFGHIJKLMNOP","ip":"8.8.4.4"}`)) + `"></div>`
 	err := s.Check(Page{Name: "p"}, []byte(body))
-	if err == nil || !strings.Contains(err.Error(), "cookie value (16 chars) in a base64 block") ||
-		!strings.Contains(err.Error(), "address 8.8.4.4 in a base64 block") {
+	if err == nil || !strings.Contains(err.Error(), "cookie value (16 chars) in the base64 block at byte 13") ||
+		!strings.Contains(err.Error(), "1 address in the base64 block at byte 13") {
 		t.Errorf("Check: %v", err)
+	}
+	if err != nil && strings.Contains(err.Error(), "8.8.4.4") {
+		t.Errorf("Check names the address it found: %v", err)
 	}
 }
 

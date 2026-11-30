@@ -52,9 +52,10 @@ const (
 // Options configure a Scrubber.
 type Options struct {
 	// HostIPs are the host's own public addresses. Besides every public
-	// address, which is always replaced, the /64 prefix of an IPv6 one is
-	// replaced wherever its text stands, and so is the dashed spelling of
-	// an IPv4 one (and of its /24).
+	// address, which is always replaced, the other spellings of a host
+	// address are replaced too: see hostforms.go for the list. An address
+	// that is not public, such as one from a documentation range, is
+	// ignored.
 	HostIPs []netip.Addr
 	// Hide lists extra words to blank in every page, such as a city or a
 	// provider name.
@@ -75,6 +76,7 @@ type Scrubber struct {
 	places    map[string]bool
 	countries map[string]bool
 	blocks    map[string][2]int // per page: encoded blocks found, changed
+	hostForms []hostForm        // the spellings of opts.HostIPs
 }
 
 // New returns an empty Scrubber.
@@ -86,6 +88,7 @@ func New(opts Options) *Scrubber {
 		places:    map[string]bool{},
 		countries: map[string]bool{},
 		blocks:    map[string][2]int{},
+		hostForms: newHostForms(opts.HostIPs),
 	}
 }
 
@@ -306,11 +309,9 @@ func (s *Scrubber) Check(p Page, body []byte) error { return s.check(p, body, ni
 // The JSON of each encoded block is checked as well.
 func (s *Scrubber) check(p Page, body []byte, local []string) error {
 	b := string(body)
-	found := s.leftovers(b, local)
+	found := s.leftovers(b, local, "")
 	for _, blk := range findBlocks(b) {
-		for _, f := range s.leftovers(blk.json(), local) {
-			found = append(found, f+" in a base64 block")
-		}
+		found = append(found, s.leftovers(blk.json(), local, fmt.Sprintf(" in the base64 block at byte %d", blk.start))...)
 	}
 	if len(found) == 0 {
 		return nil
@@ -320,29 +321,48 @@ func (s *Scrubber) check(p Page, body []byte, local []string) error {
 	return fmt.Errorf("scrub: %s still holds %s", p.Name, strings.Join(found, ", "))
 }
 
-// leftovers describes what of b still identifies the host, without the
-// values themselves.
-func (s *Scrubber) leftovers(b string, local []string) []string {
+// leftovers describes what of b still identifies the host. For an address
+// and for a spelling of a host address it gives the kind, how many there
+// are and the byte offset of the first; for a cookie, token or page value
+// its length. It never names a value: this text is printed, and whoever
+// passes it on must not pass on what the scrub is there to hide. block is
+// empty for the page itself; for the JSON of an encoded block it says
+// where the block stands in the page, which then takes the offset's place.
+func (s *Scrubber) leftovers(b string, local []string, block string) []string {
 	var found []string
-	eachIP(b, func(_, _ int, a netip.Addr) {
-		found = append(found, "address "+a.String())
+	count := func(n, first int, one, many string) {
+		switch {
+		case n == 1 && block == "":
+			found = append(found, fmt.Sprintf("1 %s (at byte %d)", one, first))
+		case n > 1 && block == "":
+			found = append(found, fmt.Sprintf("%d %s (the first at byte %d)", n, many, first))
+		case n == 1:
+			found = append(found, "1 "+one+block)
+		case n > 1:
+			found = append(found, fmt.Sprintf("%d %s%s", n, many, block))
+		}
+	}
+	n, first := 0, len(b)
+	eachIP(b, func(i, _ int, _ netip.Addr) {
+		n, first = n+1, min(first, i)
 	})
+	count(n, first, "address", "addresses")
 	if spans, _ := s.hostFormSpans(b); len(spans) > 0 {
-		found = append(found, "host address form "+spans[0].text(b))
+		count(len(spans), spans[0].start, "host address form", "host address forms")
 	}
 	for v := range s.cookies {
 		if isSecret(v) && strings.Contains(b, v) {
-			found = append(found, fmt.Sprintf("cookie value (%d chars)", len(v)))
+			found = append(found, fmt.Sprintf("cookie value (%d chars)%s", len(v), block))
 		}
 	}
 	for v := range s.tokens {
 		if isSecret(v) && strings.Contains(b, v) {
-			found = append(found, fmt.Sprintf("token value (%d chars)", len(v)))
+			found = append(found, fmt.Sprintf("token value (%d chars)%s", len(v), block))
 		}
 	}
 	for _, v := range local {
 		if isSecret(v) && strings.Contains(b, v) {
-			found = append(found, fmt.Sprintf("page value (%d chars)", len(v)))
+			found = append(found, fmt.Sprintf("page value (%d chars)%s", len(v), block))
 		}
 	}
 	return found
@@ -880,72 +900,4 @@ func replaceIPs(s string) string {
 	}
 	b.WriteString(s[last:])
 	return b.String()
-}
-
-// hostForms are the spellings of the host's addresses that the general
-// rule does not catch: the dashed IPv4 address, its /24 in dashed form,
-// and the /64 prefix of an IPv6 address, which is its first four groups
-// as text.
-func (s *Scrubber) hostForms() []string {
-	var out []string
-	for _, a := range s.opts.HostIPs {
-		a = a.Unmap()
-		switch {
-		case a.Is4():
-			b := a.As4()
-			out = append(out, fmt.Sprintf("%d-%d-%d-", b[0], b[1], b[2]))
-		case a.Is6():
-			b := a.As16()
-			out = append(out, fmt.Sprintf("%x:%x:%x:%x",
-				uint16(b[0])<<8|uint16(b[1]), uint16(b[2])<<8|uint16(b[3]),
-				uint16(b[4])<<8|uint16(b[5]), uint16(b[6])<<8|uint16(b[7])))
-		}
-	}
-	return out
-}
-
-// hostFormSpans finds the host forms, each with its replacement.
-//
-// A dashed IPv4 address in the host's /24 counts as a whole token: after
-// another digit it is another number. The text of the host's /64 counts
-// wherever it stands, in either case, also right after a hex digit or a
-// colon, as in ip:2a02:…, and with or without more of the address after
-// it. That masks too much now and then, which costs nothing; missing the
-// host's address would. The span runs on to the end of the hex digits and
-// colons after it, and what stands before it stays.
-func (s *Scrubber) hostFormSpans(body string) (spans []span, repl []string) {
-	for _, h := range s.hostForms() {
-		dashed := strings.HasSuffix(h, "-")
-		re := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(h))
-		for _, m := range re.FindAllStringIndex(body, -1) {
-			end := m[1]
-			if dashed {
-				if m[0] > 0 && body[m[0]-1] >= '0' && body[m[0]-1] <= '9' {
-					continue
-				}
-				for end < len(body) && body[end] >= '0' && body[end] <= '9' {
-					end++
-				}
-				spans, repl = append(spans, span{m[0], end}), append(repl, "203-0-113-1")
-			} else {
-				for end < len(body) && isHexOrColon(body[end]) {
-					end++
-				}
-				spans, repl = append(spans, span{m[0], end}), append(repl, IPv6Replacement)
-			}
-		}
-	}
-	return spans, repl
-}
-
-// replaceHostForms replaces what hostFormSpans finds.
-func (s *Scrubber) replaceHostForms(body string) string {
-	for {
-		spans, repl := s.hostFormSpans(body)
-		if len(spans) == 0 {
-			return body
-		}
-		v := spans[0]
-		body = body[:v.start] + repl[0] + body[v.end:]
-	}
 }

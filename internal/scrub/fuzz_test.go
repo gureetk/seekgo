@@ -46,6 +46,10 @@ func FuzzScrub(f *testing.F) {
 		// The dashed IPv4 forms glued to more digits are other numbers,
 		// and stay; as tokens of their own they go.
 		`193-184-216-34 93-184-216-99.dyn.example 93.184.216.345 193.184.216.34 93.184.216.34. 93.184.216.34.5`,
+		`93%2E184%2E216%2E34 93_184_216_34 093.184.216.034 093-184-216-034 34.216.184.93.in-addr.arpa 216.184.93.IN-ADDR.ARPA`,
+		`n=1572395042 11572395042 5db8d822 x5DB8D822y ::ffff:5db8:d822 34-216-184-93.rev.example`,
+		`2a02%3A1234%3A5678%3A9abc%3A%3A1 2a02-1234-5678-9abc--1.ipv6-literal.net 2a02123456789abc0000000000000001`,
+		`1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.c.b.a.9.8.7.6.5.4.3.2.1.2.0.a.2.ip6.arpa 2A02123456789ABC`,
 	} {
 		f.Add([]byte(s))
 	}
@@ -82,6 +86,15 @@ func FuzzScrub(f *testing.F) {
 		// The host's IPv4 address and its dashed spellings are gone where
 		// they stand as tokens of their own: glued to more digits they
 		// are other numbers, which the scrubber leaves alone by its rules.
+		// The other spellings of the host's addresses, wherever they stand.
+		for _, spelling := range []string{
+			"5db8d822", "5db8:d822", "93%2e184%2e216%2e", "2a02123456789abc", "2a02%3a1234%3a5678%3a9abc", "2a02-1234-5678-9abc",
+			"c.b.a.9.8.7.6.5.4.3.2.1.2.0.a.2",
+		} {
+			if i := strings.Index(lower, spelling); i >= 0 {
+				t.Fatalf("the scrubbed page still holds a spelling of a host address at %d", i)
+			}
+		}
 		for i := 0; i < len(lower); i++ {
 			rest, before := lower[i:], byte(' ')
 			if i > 0 {
@@ -96,6 +109,10 @@ func FuzzScrub(f *testing.F) {
 				}
 			case strings.HasPrefix(rest, "93-184-216-") && !digit(before):
 				t.Fatalf("the scrubbed page still holds the host's /24 in dashed form at %d", i)
+			case (strings.HasPrefix(rest, "93_184_216_") || strings.HasPrefix(rest, "216.184.93.in-addr.arpa")) && !digit(before):
+				t.Fatalf("the scrubbed page still holds the host's /24 in another spelling at %d", i)
+			case strings.HasPrefix(rest, "1572395042") && !digit(before) && (len(rest) == 10 || !digit(rest[10])):
+				t.Fatalf("the scrubbed page still holds the host's IPv4 address as a number at %d", i)
 			}
 		}
 	})

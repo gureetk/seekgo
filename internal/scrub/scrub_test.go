@@ -245,7 +245,7 @@ func TestCheckRefusesLeftovers(t *testing.T) {
 	s.AddCookieValues("ABCDEFGHIJKLMNOP")
 	p := Page{Name: "raw", Body: []byte(`ip 81.2.69.160 cookie ABCDEFGHIJKLMNOP`)}
 	err := s.Check(p, p.Body)
-	if err == nil || !strings.Contains(err.Error(), "address 81.2.69.160") || !strings.Contains(err.Error(), "cookie value") {
+	if err == nil || !strings.Contains(err.Error(), "1 address (at byte 3)") || !strings.Contains(err.Error(), "cookie value") {
 		t.Errorf("Check: %v", err)
 	}
 	if err := s.Check(Page{Name: "clean"}, []byte(ordinary)); err != nil {
