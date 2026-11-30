@@ -203,6 +203,13 @@ jobs:
         run: sh deploy/check-install-sync.sh
       - name: scripts/ref_probe.py compiles
         run: python3 -m py_compile scripts/ref_probe.py
+      - name: compose.yaml is valid, pulls an image and never builds one
+        run: |
+          docker compose -f compose.yaml config -q
+          grep -Eq '^[[:space:]]+image:' compose.yaml
+          if grep -Eq '^[[:space:]]*build:' compose.yaml; then
+            echo "compose.yaml has a build: key"; exit 1
+          fi
 
   service-openrc:
     name: OpenRC service in alpine
@@ -233,9 +240,59 @@ jobs:
       - name: install.sh, then start, restart, kill and upgrade the service
         run: sudo sh .github/scripts/systemd-test.sh dist/seekgo-linux-amd64
 
+  image:
+    name: container image, linux/amd64 and linux/arm64
+    needs: [base, test, build, smoke, scripts, service-openrc, service-systemd]
+    runs-on: ubuntu-latest
+    # The only job that may push to ghcr.io.
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: seekgo-linux-*
+          path: dist
+          merge-multiple: true
+      - name: Build context from the build job's binaries
+        run: sh .github/scripts/image-context.sh dist ctx
+      - name: Builder that can make several platforms
+        run: docker buildx create --name seekgo --driver docker-container --use
+      - name: Build the amd64 image and start it with compose.yaml
+        run: |
+          version="dev-${GITHUB_SHA::7}"
+          docker buildx build --file Dockerfile --platform linux/amd64 --load \
+            --tag seekgo:ci --build-arg "VERSION=${version}" --build-arg "REVISION=${GITHUB_SHA}" ctx
+          WANT_VERSION="${version}" WANT_REVISION="${GITHUB_SHA}" sh .github/scripts/image-test.sh seekgo:ci
+      - name: Build the arm64 half too (not run, not pushed)
+        run: |
+          docker buildx build --file Dockerfile --platform linux/amd64,linux/arm64 \
+            --build-arg "VERSION=dev-${GITHUB_SHA::7}" --build-arg "REVISION=${GITHUB_SHA}" ctx
+      - name: Push the multi-platform image as dev
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          repo=$(printf '%s' "${GITHUB_REPOSITORY}" | tr 'A-Z' 'a-z')
+          ref="ghcr.io/${repo}:dev"
+          head=$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)
+          if [ "${head}" != "${GITHUB_SHA}" ]; then
+            echo "main has moved on to ${head}; its own run pushes dev"
+            exit 0
+          fi
+          printf '%s' "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker buildx build --file Dockerfile --platform linux/amd64,linux/arm64 \
+            --build-arg "VERSION=dev-${GITHUB_SHA::7}" --build-arg "REVISION=${GITHUB_SHA}" \
+            --provenance=false --tag "${ref}" --push ctx
+          docker buildx imagetools inspect "${ref}" | tee inspect.txt
+          grep -q 'linux/amd64' inspect.txt
+          grep -q 'linux/arm64' inspect.txt
+          echo "pushed ${ref}" >>"$GITHUB_STEP_SUMMARY"
+
   release:
     name: publish the dev pre-release
-    needs: [base, test, build, smoke, scripts, service-openrc, service-systemd]
+    needs: [base, test, build, smoke, scripts, service-openrc, service-systemd, image]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
