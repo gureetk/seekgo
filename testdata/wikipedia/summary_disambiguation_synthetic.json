@@ -1,0 +1,39 @@
+{
+  "type": "disambiguation",
+  "title": "Example",
+  "displaytitle": "<span class=\"mw-page-title-main\">Example</span>",
+  "namespace": {
+    "id": 0,
+    "text": ""
+  },
+  "wikibase_item": "Q0",
+  "titles": {
+    "canonical": "Example",
+    "normalized": "Example",
+    "display": "<span class=\"mw-page-title-main\">Example</span>"
+  },
+  "pageid": 2,
+  "lang": "en",
+  "dir": "ltr",
+  "revision": "1",
+  "tid": "00000000-0000-0000-0000-000000000000",
+  "timestamp": "2026-01-01T00:00:00Z",
+  "description": "Topics referred to by the same term",
+  "description_source": "local",
+  "content_urls": {
+    "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Example",
+      "revisions": "https://en.wikipedia.org/wiki/Example?action=history",
+      "edit": "https://en.wikipedia.org/wiki/Example?action=edit",
+      "talk": "https://en.wikipedia.org/wiki/Talk:Example"
+    },
+    "mobile": {
+      "page": "https://en.m.wikipedia.org/wiki/Example",
+      "revisions": "https://en.m.wikipedia.org/wiki/Special:History/Example",
+      "edit": "https://en.m.wikipedia.org/wiki/Example?action=edit",
+      "talk": "https://en.m.wikipedia.org/wiki/Talk:Example"
+    }
+  },
+  "extract": "Example may refer to several invented topics used by Seekgo's tests.",
+  "extract_html": "<p><b>Example</b> may refer to several invented topics used by Seekgo's tests.</p>"
+}

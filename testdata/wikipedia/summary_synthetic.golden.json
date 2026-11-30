@@ -1,0 +1,9 @@
+{
+  "Kind": "wikipedia",
+  "Title": "Example Lighthouse",
+  "Summary": "Example Lighthouse is an invented article that Seekgo's tests use in place of a real Wikipedia summary. It says nothing about any real place. A summary of this kind is one or two short paragraphs of plain text.",
+  "Facts": null,
+  "URL": "https://en.wikipedia.org/wiki/Example_Lighthouse",
+  "Image": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/00/Example_Lighthouse.jpg/320px-Example_Lighthouse.jpg",
+  "Source": "wikipedia"
+}

@@ -1,0 +1,52 @@
+[
+  {
+    "url": "https://rust-lang.org/",
+    "title": "Rust Programming Language",
+    "snippet": "A language empowering everyone to build reliable and efficient software."
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+    "title": "Rust (programming language) - Wikipedia",
+    "snippet": "Rust (programming language) ... Rust is a general-purpose programming language that emphasizes performance, type safety, concurrency, and memory safety. Rust supports multiple programming paradigms. It was influenced by ideas from functional programming, including immutability, higher-order functions, algebraic data types, and pattern matching."
+  },
+  {
+    "url": "https://doc.rust-lang.org/book/",
+    "title": "The Rust Programming Language",
+    "snippet": "The Rust Programming Language by Steve Klabnik, Carol Nichols, and Chris Krycho, with contributions from the Rust Community This version of the text assumes you're using Rust 1.98.0 (released 2026-08-20) or later with edition = \"2024\" in the Cargo.toml file of all projects to configure them to use Rust 2024 Edition idioms."
+  },
+  {
+    "url": "https://www.w3schools.com/rust/",
+    "title": "Rust Tutorial - W3Schools",
+    "snippet": "Rust is a popular programming language used to build everything from web servers to game engines. Rust is known for being very fast, and is similar to C and C++ in language."
+  },
+  {
+    "url": "https://rust-lang.org/learn/get-started/",
+    "title": "Getting started - Rust Programming Language",
+    "snippet": "A language empowering everyone to build reliable and efficient software."
+  },
+  {
+    "url": "https://www.geeksforgeeks.org/rust/introduction-to-rust-programming-language/",
+    "title": "Introduction to Rust Programming Language - GeeksforGeeks",
+    "snippet": "Rust is using Rust which means that all the standard compiler libraries are written in rust; there is a bit of use of the C programming language but most of it is Rust. The big project of Rust is \"servo\", It is a project to write out the totally parallel layout engine like Gecko in Firefox or WebKit in Safari."
+  },
+  {
+    "url": "https://doc.rust-lang.org/book/ch00-00-introduction.html",
+    "title": "Introduction - The Rust Programming Language",
+    "snippet": "Introduction Note: This edition of the book is the same as The Rust Programming Language available in print and ebook format from No Starch Press. Welcome to The Rust Programming Language, an introductory book about Rust. The Rust programming language helps you write faster, more reliable software. High-level ergonomics and low-level control are often at odds in programming language design ..."
+  },
+  {
+    "url": "https://www.programiz.com/rust",
+    "title": "Learn Rust - Programiz",
+    "snippet": "Rust is designed for high performance, speed, and safety. It has been voted one of the most loved programming languages for more than five years in StackOverflow's survey. Rust is specifically designed to address the safety issues found in older languages like C and C++, by preventing memory leaks and common errors, making it a secure choice for system programming. Because Rust is used in ..."
+  },
+  {
+    "url": "https://www.tutorialspoint.com/rust/index.htm",
+    "title": "Rust Tutorial",
+    "snippet": "Rust is a modern systems programming language developed by the Mozilla Corporation. It is intended to be a language for highly concurrent and highly secure systems. It compiles to native code; hence, it is blazingly fast like C and C++. This tutorial adopts a simple and practical approach to describe the concepts of Rust programming."
+  },
+  {
+    "url": "https://learningrust.org/lessons/01-introduction",
+    "title": "What Is Rust? Beginner Guide · Learn Rust | LearningRust.org",
+    "snippet": "What is Rust? Rust is a systems programming language that focuses on safety, concurrency, and performance. It began as a Mozilla Research project and is now governed independently by the Rust project and the Rust Foundation. It has topped Stack Overflow's annual developer survey as the most admired language for several years running."
+  }
+]

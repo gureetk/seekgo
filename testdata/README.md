@@ -1,0 +1,66 @@
+# Fixtures
+
+Pages saved from the engines, for the parsers' golden tests. They were
+captured on 2026-11-29 by the director's probe tool (seekgo-probe 0.6) from
+the user's network, scrubbed by it, checked by the director and committed
+unchanged. Do not run them through internal/scrub again.
+
+One change since: on 2026-11-30 two values that Bing issues for a single
+request were masked by hand in every Bing page with `scrub.Mask`, which
+keeps their length and shape. They are the `p` value of each `/ck/a?`
+result link and the script `nonce`, everywhere it stands. Nothing else in
+the pages changed. Later that day the four Bing web pages had the
+`market` of their base64 settings block (`data-settings`) set to `en-us`
+and encoded again, at the same length. Brave's web pages were removed the same day: their
+result links are encrypted per request, and Brave web is not in this
+version.
+
+The no-results query was `"qzvxkjwpyfhgbnmtrewq" "lkjhgfdsapoiuytrewqz"`.
+Web searches asked for `rust programming`, image searches for `red panda`.
+
+Client modes, from the file names: plain is Go's net/http with a Firefox
+User-Agent; full is the Chrome-like client, and full-h3 the same over
+HTTP/3. (The probe also had a utls mode, which Seekgo does not have; none of
+its pages is committed.)
+
+A `<name>.golden.json` file beside a page is its parser's expected output.
+Rewrite one with `go test ./internal/engine/<engine> -update` and review
+the diff by hand.
+
+## Pages
+
+From seekgo-fixtures-checked.tar.gz:
+
+- `bing/images_none.plain.html`: images, the no-results query, page 1. HTTP 200, plain. Bing still returned 35 images.
+- `bing/images_page2.plain.html`: images, red panda, page 2. HTTP 200, plain.
+- `bing/images_results.plain.html`: images, red panda, page 1. HTTP 200, plain.
+- `bing/web_none.plain.html`: web, the no-results query. HTTP 200, plain.
+- `bing/web_page2.plain.html`: web, rust programming, first=11. HTTP 200, plain. It repeats page 1.
+- `bing/web_results.plain.html`: web, rust programming, page 1. HTTP 200, plain.
+- `brave/images_none.full-h3.html`: images, the no-results query. HTTP 200, full-h3.
+- `brave/images_results.full-h3.html`: images, red panda. HTTP 200, full-h3.
+- `duckduckgo/web_none-failed.plain.html`: web, the no-results query. HTTP 202, plain. A challenge page, not a no-results page.
+- `duckduckgo/web_results.plain.html`: web, rust programming. HTTP 200, plain.
+- `mojeek/challenge.plain.json`: the proof-of-work challenge. HTTP 200, plain.
+- `mojeek/preferences.plain.html`: the preferences page. HTTP 200, plain.
+- `mojeek/verify.plain.txt`: the answer to a solved challenge. HTTP 200, plain.
+- `mojeek/web_none-failed.plain.html`: web, the no-results query. HTTP 403, plain. Blocked.
+- `mojeek/web_page2-failed.plain.html`: web, rust programming, page 2. HTTP 403, plain. Blocked.
+- `mojeek/web_results.plain.html`: web, rust programming, page 1. HTTP 200, plain.
+
+From seekgo-blockpages-checked.tar.gz:
+
+- `bing/web.full.html`: web, rust programming. HTTP 200, full. Bing's no-results page, given to a Chrome-like client for an ordinary query.
+- `brave/web.plain.html`: web, rust programming. HTTP 429, plain. Brave's block page.
+
+## Hand-made fixtures
+
+Not captured from anything. They are written by hand from the formats that
+Wikimedia documents, for the Wikipedia infobox (M11). The article is
+invented, so that no real page text is copied. The final test pass checks
+them against live answers and corrects them where they differ.
+
+- `wikipedia/opensearch_synthetic.json`: the opensearch action (`/w/api.php?action=opensearch&search=<topic>&limit=1&namespace=0&format=json`): `[query, [titles], [descriptions], [urls]]`, here with one match.
+- `wikipedia/summary_synthetic.json`: the REST page summary (`/api/rest_v1/page/summary/<title>`) of a standard article, with a thumbnail.
+- `wikipedia/summary_disambiguation_synthetic.json`: the same for a disambiguation page (`"type": "disambiguation"`), which gets no box.
+- `wikipedia/summary_synthetic.golden.json`: the box that the lookup makes from the first two. Rewrite it with `go test ./internal/infobox -run TestLookupGolden -update` and review the diff by hand.

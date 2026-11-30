@@ -1,0 +1,52 @@
+[
+  {
+    "url": "https://rust-lang.org/",
+    "title": "Rust Programming Language",
+    "snippet": "In 2018, the Rust community decided to improve the programming experience for a few distinct domains (see the 2018 roadmap). For …"
+  },
+  {
+    "url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+    "title": "Rust (programming language) - Wikipedia",
+    "snippet": "Rust (programming language) ... Rust is a general-purpose programming language that emphasizes performance, type safety, …"
+  },
+  {
+    "url": "https://doc.rust-lang.org/book/",
+    "title": "The Rust Programming Language",
+    "snippet": "The Rust Programming Language by Steve Klabnik, Carol Nichols, and Chris Krycho, with contributions from the Rust Community …"
+  },
+  {
+    "url": "https://www.w3schools.com/rust/",
+    "title": "Rust Tutorial - W3Schools",
+    "snippet": "Rust is a popular programming language used to build everything from web servers to game engines. Rust is known for being very …"
+  },
+  {
+    "url": "https://rust-lang.org/learn/get-started/",
+    "title": "Getting started - Rust Programming Language",
+    "snippet": "To start using Rust, download the installer, then run the program and follow the onscreen instructions. You may need to install the …"
+  },
+  {
+    "url": "https://www.geeksforgeeks.org/rust/introduction-to-rust-programming-language/",
+    "title": "Introduction to Rust Programming Language - GeeksforGeeks",
+    "snippet": "Jul 23, 2025 · It is a new language, so it will take more time to spread over and jobs in rust also may not be as much as in other …"
+  },
+  {
+    "url": "https://doc.rust-lang.org/rust-by-example/",
+    "title": "Introduction - Rust By Example",
+    "snippet": "Rust is a modern systems programming language focusing on safety, speed, and concurrency. It accomplishes these goals by being …"
+  },
+  {
+    "url": "https://www.tutorialspoint.com/rust/index.htm",
+    "title": "Rust Tutorial",
+    "snippet": "This tutorial adopts a simple and practical approach to describe the concepts of Rust programming. This Rust Tutorial is based on the …"
+  },
+  {
+    "url": "https://learningrust.org/lessons/01-introduction",
+    "title": "What Is Rust? Beginner Guide · Learn Rust | LearningRust.org",
+    "snippet": "TL;DR: Rust is a systems programming language that guarantees memory safety without a garbage collector. In this lesson you'll …"
+  },
+  {
+    "url": "https://www.programiz.com/rust",
+    "title": "Learn Rust - Programiz",
+    "snippet": "If you want to learn Rust for free with a well-organized, step-by-step tutorial, you can use our free Learn Rust Programming - For …"
+  }
+]
