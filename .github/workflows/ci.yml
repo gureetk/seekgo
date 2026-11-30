@@ -4,6 +4,10 @@ name: CI
 on:
   push:
     branches: [main]
+    # A GitHub filter, where + means one or more of the character before it.
+    # release-names.sh checks the form again, and a tag of another form
+    # publishes nothing.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   pull_request:
   workflow_dispatch:
 
@@ -94,6 +98,8 @@ jobs:
         with:
           go-version: stable
           check-latest: true
+      - name: Names for this run
+        run: sh .github/scripts/release-names.sh "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" >>"$GITHUB_ENV"
       - name: Build the release dependency set
         run: sh .github/scripts/release-deps.sh
       - name: Refresh the embedded CA bundle from the runner
@@ -110,7 +116,7 @@ jobs:
           for cmd in seekgo fetchfixtures; do
             name="${cmd}-linux-${GOARCH}"
             go build -trimpath -tags netgo,osusergo \
-              -ldflags "-s -w -X main.version=dev-${GITHUB_SHA::7}" \
+              -ldflags "-s -w -X main.version=${SEEKGO_VERSION}" \
               -o "dist/${name}" "./cmd/${cmd}"
             (cd dist && sha256sum "${name}" > "${name}.sha256")
             file "dist/${name}" | tee /dev/stderr | grep -q 'statically linked'
@@ -213,6 +219,8 @@ jobs:
             'apk add --no-cache curl python3 >/dev/null && sh .github/scripts/measure-script-test.sh'
       - name: install.sh matches deploy/
         run: sh deploy/check-install-sync.sh
+      - name: release names, guard and publish steps, as a dry run
+        run: sh .github/scripts/release-test.sh
       - name: scripts/ref_probe.py compiles
         run: python3 -m py_compile scripts/ref_probe.py
       - name: compose.yaml is valid, pulls an image and never builds one
@@ -271,6 +279,8 @@ jobs:
           pattern: seekgo-linux-*
           path: dist
           merge-multiple: true
+      - name: Names for this run
+        run: sh .github/scripts/release-names.sh "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" >>"$GITHUB_ENV"
       - name: Install nfpm
         run: |
           go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@${NFPM_VERSION}"
@@ -278,12 +288,11 @@ jobs:
       - name: Build both packages from the build job's binaries, and look inside
         run: |
           nfpm --version | grep -E 'GitVersion|GoVersion'
-          version="0.0.0_git${GITHUB_RUN_NUMBER}"
-          sh .github/scripts/apk-build.sh dist apk "${version}"
-          sh .github/scripts/apk-verify.sh dist apk "${version}"
+          sh .github/scripts/apk-build.sh dist apk "${SEEKGO_APK_VERSION}"
+          sh .github/scripts/apk-verify.sh dist apk "${SEEKGO_APK_VERSION}"
           # A higher version of the same package, to test an upgrade with.
           # It is not published.
-          sh .github/scripts/apk-build.sh dist apk-newer 99.0.0 x86_64
+          sh .github/scripts/apk-build.sh dist apk-newer 9999.0.0 x86_64
       - name: Install in alpine, then start, restart, kill, upgrade and remove
         run: |
           docker run --rm -v "$PWD/apk:/opt/apk:ro" -v "$PWD/apk-newer:/opt/apk-newer:ro" \
@@ -305,6 +314,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+      - name: Names for this run
+        run: sh .github/scripts/release-names.sh "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" >>"$GITHUB_ENV"
       - uses: actions/download-artifact@v8
         with:
           pattern: seekgo-linux-*
@@ -316,50 +327,63 @@ jobs:
         run: docker buildx create --name seekgo --driver docker-container --use
       - name: Build the amd64 image and start it with compose.yaml
         run: |
-          version="dev-${GITHUB_SHA::7}"
           docker buildx build --file Dockerfile --platform linux/amd64 --load \
-            --tag seekgo:ci --build-arg "VERSION=${version}" --build-arg "REVISION=${GITHUB_SHA}" ctx
-          WANT_VERSION="${version}" WANT_REVISION="${GITHUB_SHA}" sh .github/scripts/image-test.sh seekgo:ci
+            --tag seekgo:ci --build-arg "VERSION=${SEEKGO_VERSION}" --build-arg "REVISION=${GITHUB_SHA}" ctx
+          WANT_VERSION="${SEEKGO_VERSION}" WANT_REVISION="${GITHUB_SHA}" sh .github/scripts/image-test.sh seekgo:ci
       - name: Build the arm64 half too (not run, not pushed)
         run: |
           docker buildx build --file Dockerfile --platform linux/amd64,linux/arm64 \
-            --build-arg "VERSION=dev-${GITHUB_SHA::7}" --build-arg "REVISION=${GITHUB_SHA}" ctx
-      - name: Push the multi-platform image as dev
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+            --build-arg "VERSION=${SEEKGO_VERSION}" --build-arg "REVISION=${GITHUB_SHA}" ctx
+      # main pushes dev. A tag v1.2.3 pushes 1.2.3 and latest. Same steps.
+      - name: Push the multi-platform image
+        if: github.event_name == 'push' && (env.SEEKGO_KIND == 'dev' || env.SEEKGO_KIND == 'tag')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          repo=$(printf '%s' "${GITHUB_REPOSITORY}" | tr 'A-Z' 'a-z')
-          ref="ghcr.io/${repo}:dev"
-          head=$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)
-          if [ "${head}" != "${GITHUB_SHA}" ]; then
-            echo "main has moved on to ${head}; its own run pushes dev"
+          repo=$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          go=$(sh .github/scripts/publish-guard.sh "${SEEKGO_KIND}")
+          if [ "${go}" != go ]; then
+            echo "this run does not push the image"
             exit 0
           fi
+          tags=""
+          for t in ${SEEKGO_IMAGE_TAGS}; do
+            tags="${tags} --tag ghcr.io/${repo}:${t}"
+          done
           printf '%s' "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          # tags is a list of words on purpose.
           docker buildx build --file Dockerfile --platform linux/amd64,linux/arm64 \
-            --build-arg "VERSION=dev-${GITHUB_SHA::7}" --build-arg "REVISION=${GITHUB_SHA}" \
-            --provenance=false --tag "${ref}" --push ctx
-          docker buildx imagetools inspect "${ref}" | tee inspect.txt
-          grep -q 'linux/amd64' inspect.txt
-          grep -q 'linux/arm64' inspect.txt
-          echo "pushed ${ref}" >>"$GITHUB_STEP_SUMMARY"
+            --build-arg "VERSION=${SEEKGO_VERSION}" --build-arg "REVISION=${GITHUB_SHA}" \
+            --provenance=false ${tags} --push ctx
+          for t in ${SEEKGO_IMAGE_TAGS}; do
+            docker buildx imagetools inspect "ghcr.io/${repo}:${t}" | tee inspect.txt
+            grep -q 'linux/amd64' inspect.txt
+            grep -q 'linux/arm64' inspect.txt
+            echo "pushed ghcr.io/${repo}:${t}" >>"$GITHUB_STEP_SUMMARY"
+          done
 
+  # main replaces the dev pre-release. A tag v1.2.3 publishes a release. Same steps.
+  # Only this job may write to contents. The image job alone may write packages.
   release:
-    name: publish the dev pre-release
+    name: publish the release
     needs: [base, test, build, smoke, scripts, service-openrc, service-systemd, apk, image]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:
-      group: dev-release
+      group: release-${{ github.ref_name }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: deploy/install.sh
+          sparse-checkout: |
+            deploy/install.sh
+            compose.yaml
+            .github/scripts
           sparse-checkout-cone-mode: false
+      - name: Names for this run
+        run: sh .github/scripts/release-names.sh "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" >>"$GITHUB_ENV"
       - uses: actions/download-artifact@v8
         with:
           pattern: seekgo-linux-*
@@ -369,50 +393,17 @@ jobs:
         with:
           name: seekgo-apk
           path: dist
-      - run: cp deploy/install.sh dist/install.sh
-      - name: Replace the rolling dev pre-release
+      - name: Check that this run may publish
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: echo "go=$(sh .github/scripts/publish-guard.sh "${SEEKGO_KIND}")" >>"$GITHUB_OUTPUT"
+      - name: Publish
+        if: steps.guard.outputs.go == 'go'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
-          (cd dist && sha256sum -c ./*.sha256)
-          ls -l dist
-          head=$(gh api "repos/${GH_REPO}/commits/main" --jq .sha)
-          if [ "${head}" != "${GITHUB_SHA}" ]; then
-            echo "main has moved on to ${head}; its own run publishes dev"
-            exit 0
-          fi
-          base="https://github.com/${GH_REPO}/releases/download/dev"
-          cat > notes.md <<EOF
-          Rolling test build of \`main\` at ${GITHUB_SHA}. It is replaced on every push to \`main\` and is not a release.
-
-          \`\`\`sh
-          ARCH=\$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
-          wget ${base}/seekgo-linux-\$ARCH ${base}/seekgo-linux-\$ARCH.sha256
-          sha256sum -c seekgo-linux-\$ARCH.sha256
-          chmod +x seekgo-linux-\$ARCH
-          \`\`\`
-
-          \`fetchfixtures-linux-\$ARCH\` is the engine fixture and probe tool, for example \`./fetchfixtures-linux-\$ARCH -probe\`.
-
-          To install it as a service (OpenRC on Alpine, or systemd), as root:
-
-          \`\`\`sh
-          wget ${base}/install.sh
-          sh install.sh seekgo-linux-\$ARCH
-          \`\`\`
-
-          On Alpine there is also a package, as root. It is not signed and does not come from Alpine's repositories, so apk needs \`--allow-untrusted\`:
-
-          \`\`\`sh
-          wget ${base}/seekgo-\$(uname -m).apk ${base}/seekgo-\$(uname -m).apk.sha256
-          sha256sum -c seekgo-\$(uname -m).apk.sha256
-          apk add --allow-untrusted ./seekgo-\$(uname -m).apk
-          \`\`\`
-
-          The container image is \`ghcr.io/${GH_REPO}:dev\`.
-          EOF
-          gh release delete dev --cleanup-tag --yes || true
-          gh release create dev dist/* --prerelease --latest=false \
-            --target "${GITHUB_SHA}" --title "dev (${GITHUB_SHA::7})" --notes-file notes.md
-          gh release view dev --json assets --jq '.assets[] | "\(.name) \(.size)"'
+          cp deploy/install.sh compose.yaml dist/
+          sh .github/scripts/publish-release.sh dist

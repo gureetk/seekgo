@@ -15,7 +15,11 @@ rate limits come in later milestones.
 Every push to `main` publishes static binaries for linux/amd64 and
 linux/arm64, with SHA-256 files, to the rolling
 [`dev` pre-release](https://github.com/gureetk/seekgo/releases/tag/dev).
-It is replaced on each push and is not a release.
+It is replaced on each push and is not a release. It also holds the `.apk`
+files, `install.sh` and `compose.yaml`, and the image `ghcr.io/gureetk/seekgo:dev`
+is built from the same binaries. A tag of the form `vX.Y.Z` publishes a
+release the same way, with the version in the binary, the `.apk` and the
+image labels; see [Install](#install).
 
 The binaries are built from the release dependency set: `go.mod` with the
 upgrades in [`deploy/release-upgrades.txt`](deploy/release-upgrades.txt)
@@ -61,42 +65,187 @@ search only, on the plain client. `-engine brave,bing` limits the run, and
 in a browser on the same IP, `scripts/ref_probe.py <engine>` sends the same
 request with curl_cffi (see its header for setup).
 
-## Install on Alpine (OpenRC)
+## Install
 
-As root on the Alpine host or LXC:
+Pick one. Each has its own upgrade and remove steps below. A release (made
+by a version tag such as `v1.2.3`) holds the binaries for linux/amd64 and
+linux/arm64, a `.apk` for each, `install.sh`, `compose.yaml` and one
+`SHA256SUMS`; the container image is `ghcr.io/gureetk/seekgo`, tagged with
+the version and `latest`. Until the first release exists, use the rolling
+`dev` pre-release in the commands below (see [Test builds](#test-builds)):
+replace `releases/latest/download` with `releases/download/dev`, and in the
+container, the tag `dev` for `latest`.
+
+### Alpine LXC or host: the .apk
+
+As root. The package is not signed and does not come from Alpine's
+repositories, so check its SHA-256 first and give `apk` the
+`--allow-untrusted` flag:
 
 ```sh
+BASE=https://github.com/gureetk/seekgo/releases/latest/download
+A=$(uname -m)                   # x86_64 or aarch64
+wget $BASE/seekgo-$A.apk $BASE/seekgo-$A.apk.sha256
+sha256sum -c seekgo-$A.apk.sha256
+apk add --allow-untrusted ./seekgo-$A.apk
+rc-update add seekgo default
+rc-service seekgo start
+wget -qO- http://127.0.0.1:8087/healthz
+```
+
+The package installs `/usr/bin/seekgo`, `/etc/init.d/seekgo` (under
+`supervise-daemon`, which restarts Seekgo if it dies and runs
+`seekgo -healthcheck` every minute), `/etc/seekgo/config.toml`,
+`/etc/logrotate.d/seekgo` and the licence, and creates the `seekgo` system
+user, `/var/cache/seekgo` and `/var/log/seekgo`. It does not enable or start
+the service: you do, with the two `rc-` commands above. The new config has
+a random `server.secret` (which signs the image proxy URLs) and is readable
+by root and the `seekgo` group only. It listens on loopback; to open Seekgo
+to other machines, set the listen address and restart:
+
+```sh
+sed -i 's/^listen = .*/listen = "0.0.0.0:8087"/' /etc/seekgo/config.toml
+rc-service seekgo restart
+```
+
+Logs go to `/var/log/seekgo/seekgo.log`; `apk add logrotate` rotates them
+weekly.
+
+**Upgrade:** fetch the newer `.apk`, check it and run `apk add
+--allow-untrusted ./seekgo-$A.apk` again, then `rc-service seekgo restart`.
+Your config stays as it is. When the package's own config differs from
+yours, the new one is saved beside it as `/etc/seekgo/config.toml.apk-new`.
+
+**Remove:** `apk del seekgo` stops the service and takes it out of the
+runlevel. It keeps the config, the cache, the logs and the user. To delete
+those too: `rm -rf /etc/seekgo /var/cache/seekgo /var/log/seekgo; deluser
+seekgo`.
+
+### Alpine or Debian: install.sh
+
+As root, with the binary for this machine:
+
+```sh
+BASE=https://github.com/gureetk/seekgo/releases/latest/download
 ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
-BASE=https://github.com/gureetk/seekgo/releases/download/dev
 wget $BASE/seekgo-linux-$ARCH $BASE/seekgo-linux-$ARCH.sha256 $BASE/install.sh
 sha256sum -c seekgo-linux-$ARCH.sha256
 sh install.sh seekgo-linux-$ARCH
 ```
 
 `install.sh` creates the `seekgo` system user, installs
-`/usr/local/bin/seekgo`, writes `/etc/seekgo/config.toml` if there is none,
-creates `/var/cache/seekgo` and `/var/log/seekgo`, installs
-`/etc/init.d/seekgo` and `/etc/logrotate.d/seekgo`, and adds the service
-to the default runlevel. It does not start the service.
+`/usr/local/bin/seekgo`, writes `/etc/seekgo/config.toml` if there is none
+(with a random `server.secret`), creates `/var/cache/seekgo` and
+`/var/log/seekgo`, and installs the service. On Alpine that is
+`/etc/init.d/seekgo` and `/etc/logrotate.d/seekgo`, added to the default
+runlevel; where systemd is running it is `/etc/systemd/system/seekgo.service`,
+enabled. It does not start the service: `rc-service seekgo start` or
+`systemctl start seekgo`. Do not use it on a host where you installed the
+`.apk`; the two put the binary in different places.
 
-The config listens on loopback. To open Seekgo from other machines, set
-the listen address, then start it:
+The config listens on loopback; set the listen address as shown for the
+`.apk` to open it to other machines. Logs go to `/var/log/seekgo/seekgo.log`
+on Alpine and to the journal under systemd.
 
-```sh
-sed -i 's/^listen = .*/listen = "0.0.0.0:8087"/' /etc/seekgo/config.toml
-rc-service seekgo start
-```
-
-The service runs under `supervise-daemon`, which restarts it if it dies
-and runs `seekgo -healthcheck` every minute. Logs go to
-`/var/log/seekgo/seekgo.log`; `apk add logrotate` rotates them weekly.
-
-To upgrade, fetch the new binary and run `install.sh` again. It keeps the
+**Upgrade:** fetch the new binary and run `install.sh` again. It keeps the
 config and restarts the service if it was running.
 
-Where systemd is running instead, `install.sh` installs
-`/etc/systemd/system/seekgo.service` and enables it; start it with
-`systemctl start seekgo`. Logs go to the journal.
+**Remove:** on Alpine, `rc-service seekgo stop; rc-update del seekgo
+default; rm /etc/init.d/seekgo /etc/logrotate.d/seekgo
+/usr/local/bin/seekgo`. Under systemd, `systemctl disable --now seekgo; rm
+/etc/systemd/system/seekgo.service /usr/local/bin/seekgo; systemctl
+daemon-reload`. The config, cache, logs and user stay; delete them as for
+the `.apk`.
+
+### Container: compose.yaml
+
+With Podman or Docker and the compose plugin:
+
+```sh
+wget https://github.com/gureetk/seekgo/releases/latest/download/compose.yaml
+podman compose up -d            # or: docker compose up -d
+wget -qO- http://127.0.0.1:8087/healthz
+```
+
+The image is a static binary and nothing else, and runs as user 65532 with
+a read-only root, no capabilities and `no-new-privileges`. It listens on
+`0.0.0.0:8087` inside the container, and `compose.yaml` publishes that on
+`127.0.0.1:8087` of the host, for a reverse proxy there. Publish it on
+every interface instead with the `"8087:8087"` line in the file. The image
+cache is a named volume.
+
+- The `ghcr.io/gureetk/seekgo` package may be private until its owner makes
+  it public once, in the package's settings on GitHub. Until then a pull
+  fails with "unauthorized". Pull after a login with a token that has the
+  `read:packages` scope:
+  `echo $TOKEN | podman login ghcr.io -u <github user> --password-stdin`.
+- `SEEKGO_IMAGE` picks another tag: `SEEKGO_IMAGE=ghcr.io/gureetk/seekgo:1.2.3
+  podman compose up -d` pins a version, `:dev` is the rolling build of
+  `main`.
+- Set `SEEKGO_SECRET` (16 characters or more) in the `environment:` block.
+  Without it, the key is random at each start and proxied image URLs stop
+  working after a restart. Every other setting has a `SEEKGO_` variable
+  too; the [Config](#config) section lists them.
+- To use a config file, uncomment the `config.toml` line under `volumes:`.
+  The file must be readable by everyone (`chmod 0644`), because the image
+  runs as user 65532.
+- Behind a reverse proxy in a container network, the peer is the proxy's
+  address on that network, not `127.0.0.1`. Set `SEEKGO_TRUSTED_PROXIES` to
+  the address or range that holds it. If you do not, Seekgo logs a warning
+  once for each start, naming the peer when it is a loopback or private
+  address.
+
+**Upgrade:** `podman compose pull && podman compose up -d`.
+
+**Remove:** `podman compose down`. Add `-v` to delete the image cache too.
+
+### Behind a reverse proxy
+
+Seekgo speaks plain HTTP. Put a proxy in front of it for HTTPS, and tell
+Seekgo which peers are proxies, because it reads the visitor's address,
+scheme and host from the proxy's headers only when the peer is one of them:
+
+```toml
+[server]
+trusted_proxies = ["127.0.0.1"]   # SEEKGO_TRUSTED_PROXIES in a container
+```
+
+With that, the visitor's address is read from `X-Forwarded-For` (each
+visitor has their own rate limit, not one shared by the proxy), the
+`Secure` flag is set on the preferences cookie when `X-Forwarded-Proto` is
+`https`, and the URLs in `/opensearch.xml` use the scheme and host in
+`X-Forwarded-Proto` and `X-Forwarded-Host`. The proxy must send those
+three headers. It must set the last two itself and not pass on what the
+client sent; for `X-Forwarded-For` it may add the client's address to the
+end, because Seekgo reads that header from the right.
+
+Caddy sends them by default:
+
+```caddyfile
+search.example.org {
+	reverse_proxy 127.0.0.1:8087
+}
+```
+
+nginx needs them set:
+
+```nginx
+location / {
+	proxy_pass http://127.0.0.1:8087;
+	proxy_set_header Host $host;
+	proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+	proxy_set_header X-Forwarded-Proto $scheme;
+	proxy_set_header X-Forwarded-Host $host;
+}
+```
+
+The proxy's access log can hold what people search for: the query string
+of a GET request is in the log line (nginx logs it by default, and Caddy
+does once its `log` directive is on). In **Preferences**, **Search method
+POST** keeps the search text out of the URL, and so out of that log. It is
+a choice each visitor makes (it is kept in their cookie), so if you want
+no search text in the proxy's log at all, turn the access log off for this
+site.
 
 ## Run it
 
