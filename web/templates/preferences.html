@@ -1,0 +1,94 @@
+{{/* SPDX-License-Identifier: AGPL-3.0-or-later */ -}}
+{{/* Preferences, look B, as on the design canvas: the engines table, then
+the search settings, then Save and Reset. Order and weight are the
+server's and are shown, not edited. Results per page is left out. Every
+checkbox has a hidden "off" beside it, so a field missing from a post
+keeps its default. */ -}}
+{{template "head" (head (t "prefs.title") .Chrome)}}
+<body class="serp">
+{{template "skip"}}
+<header class="bar">
+<div class="bar-in">
+<a class="brand" href="/">{{t "site.name"}}</a>
+<a class="prefs" href="/">{{t "prefs.back"}}</a>
+</div>
+</header>
+<main id="main" class="prefs-page">
+<h1>{{t "prefs.heading"}}</h1>
+<form method="post" action="/preferences">
+
+<section aria-labelledby="prefs-engines">
+<h2 id="prefs-engines">{{t "prefs.engines"}}</h2>
+<p class="lead">{{t "prefs.engines_lead"}}</p>
+<input type="hidden" name="engines_listed" value="1">
+<div class="table">
+<table>
+<thead>
+<tr>
+<th scope="col">{{t "prefs.col_engine"}}</th>
+<th scope="col">{{t "prefs.col_searches"}}</th>
+<th scope="col">{{t "prefs.col_order"}}</th>
+<th scope="col">{{t "prefs.col_weight"}}</th>
+<th scope="col">{{t "prefs.col_on"}}</th>
+</tr>
+</thead>
+<tbody>
+{{- range .Engines}}
+<tr>
+<th scope="row">{{.Name}}</th>
+<td>{{.Kinds}}</td>
+<td class="value">{{.Order}}</td>
+<td class="value">{{.Weight}}</td>
+<td><input type="checkbox" name="engine" value="{{.ID}}" aria-label="{{t "prefs.enable" .Name}}"{{if .On}} checked{{end}}></td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+</section>
+
+<section aria-labelledby="prefs-search">
+<h2 id="prefs-search">{{t "prefs.search"}}</h2>
+<fieldset>
+<legend>{{t "prefs.safe"}}</legend>
+<div class="choices">
+<label><input type="radio" name="safesearch" value="0"{{if eq .Safe 0}} checked{{end}}>{{t "prefs.safe_off"}}</label>
+<label><input type="radio" name="safesearch" value="1"{{if eq .Safe 1}} checked{{end}}>{{t "prefs.safe_moderate"}}</label>
+<label><input type="radio" name="safesearch" value="2"{{if eq .Safe 2}} checked{{end}}>{{t "prefs.safe_strict"}}</label>
+</div>
+</fieldset>
+<input type="hidden" name="image_proxy" value="off">
+<label class="check"><input type="checkbox" name="image_proxy" value="on"{{if .Proxy}} checked{{end}}><span><strong>{{t "prefs.proxy"}}</strong><span class="note">{{t "prefs.proxy_note"}}</span></span></label>
+<input type="hidden" name="infobox" value="off">
+<label class="check"><input type="checkbox" name="infobox" value="on"{{if .Infobox}} checked{{end}}><span><strong>{{t "prefs.infobox"}}</strong><span class="note">{{t "prefs.infobox_note"}}</span></span></label>
+<fieldset>
+<legend>{{t "prefs.method"}}</legend>
+<div class="choices">
+<label><input type="radio" name="method" value="get"{{if not .Post}} checked{{end}}>{{t "prefs.method_get"}}</label>
+<label><input type="radio" name="method" value="post"{{if .Post}} checked{{end}}>{{t "prefs.method_post"}}</label>
+</div>
+<span class="note">{{t "prefs.method_note"}}</span>
+</fieldset>
+</section>
+
+<section aria-labelledby="prefs-appearance">
+<h2 id="prefs-appearance">{{t "prefs.appearance"}}</h2>
+<fieldset>
+<legend>{{t "prefs.theme"}}</legend>
+<div class="choices">
+<label><input type="radio" name="theme" value="system"{{if eq .Theme "system"}} checked{{end}}>{{t "prefs.theme_system"}}</label>
+<label><input type="radio" name="theme" value="dark"{{if eq .Theme "dark"}} checked{{end}}>{{t "prefs.theme_dark"}}</label>
+<label><input type="radio" name="theme" value="light"{{if eq .Theme "light"}} checked{{end}}>{{t "prefs.theme_light"}}</label>
+</div>
+</fieldset>
+</section>
+
+<div class="actions">
+<button class="save" type="submit" name="action" value="save">{{t "prefs.save"}}</button>
+<button class="reset" type="submit" name="action" value="reset">{{t "prefs.reset"}}</button>
+</div>
+<p class="note">{{t "prefs.cookie_note"}}</p>
+</form>
+</main>
+</body>
+</html>

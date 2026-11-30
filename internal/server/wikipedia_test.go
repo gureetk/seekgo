@@ -225,14 +225,14 @@ func TestSearchWikipediaFirstWebPageOnly(t *testing.T) {
 		"page 2": {Text: "example lighthouse", Category: engine.Web, Page: 2},
 		"images": {Text: "example lighthouse", Category: engine.Images},
 	} {
-		if got := s.startInfobox(t.Context(), q)(); got != nil {
+		if got := s.startInfobox(t.Context(), q, searchOptions{})(); got != nil {
 			t.Errorf("%s: box %+v", name, got)
 		}
 	}
 	if reqs := c.requests(); len(reqs) != 0 {
 		t.Errorf("Wikipedia was asked on a page that has no box: %v", reqs)
 	}
-	if got := s.startInfobox(t.Context(), engine.Query{Text: "example lighthouse"})(); got == nil || got.Title != "Example Lighthouse" {
+	if got := s.startInfobox(t.Context(), engine.Query{Text: "example lighthouse"}, searchOptions{})(); got == nil || got.Title != "Example Lighthouse" {
 		t.Errorf("page 1 of a web search: %+v", got)
 	}
 }
@@ -345,7 +345,7 @@ func TestSearchWikipediaWaitIsBounded(t *testing.T) {
 	}
 	s.wiki = w
 	start := time.Now()
-	wait := s.startInfobox(t.Context(), engine.Query{Text: "example lighthouse"})
+	wait := s.startInfobox(t.Context(), engine.Query{Text: "example lighthouse"}, searchOptions{})
 	time.Sleep(150 * time.Millisecond) // the engines take this long
 	if got := wait(); got != nil {
 		t.Errorf("box %+v from a request that never answers", got)
@@ -364,7 +364,7 @@ func TestSearchWikipediaDoesNotWaitWhenCallerGivesUp(t *testing.T) {
 	c.delay = time.Hour
 	s := wikiServer(t, c, false, nil)
 	ctx, cancel := context.WithCancel(t.Context())
-	wait := s.startInfobox(ctx, engine.Query{Text: "example lighthouse"})
+	wait := s.startInfobox(ctx, engine.Query{Text: "example lighthouse"}, searchOptions{})
 	cancel()
 	done := make(chan *infobox, 1)
 	go func() { done <- wait() }()
@@ -442,14 +442,14 @@ func TestJSONWikipediaInfobox(t *testing.T) {
 
 func TestMakeInfoboxSignsThumbnail(t *testing.T) {
 	s := newTestServer(t, nil)
-	got := s.makeInfobox(&ibox.Box{Kind: ibox.Wikipedia, Title: "T", Summary: "s", Image: testThumbnail})
+	got := s.makeInfobox(&ibox.Box{Kind: ibox.Wikipedia, Title: "T", Summary: "s", Image: testThumbnail}, false)
 	if !proxiedImage(got.Image) {
 		t.Fatalf("Image = %q, want a signed /img path", got.Image)
 	}
 	if strings.Contains(got.Image, "wikimedia") {
 		t.Errorf("Image holds the host in the clear: %q", got.Image)
 	}
-	if got := s.makeInfobox(&ibox.Box{Kind: ibox.Wikipedia, Title: "T", Summary: "s"}); got.Image != "" {
+	if got := s.makeInfobox(&ibox.Box{Kind: ibox.Wikipedia, Title: "T", Summary: "s"}, false); got.Image != "" {
 		t.Errorf("Image = %q for a box with none", got.Image)
 	}
 }

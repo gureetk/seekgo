@@ -1,9 +1,9 @@
 {{/* SPDX-License-Identifier: AGPL-3.0-or-later */ -}}
 {{/* An error page in the look B frame: 400 for a bad query, 502 when no engine answered. */ -}}
-{{template "head" (t "errors.title" .Code)}}
+{{template "head" (head (t "errors.title" .Code) .Chrome)}}
 <body class="serp">
 {{template "skip"}}
-{{template "bar" .Query}}
+{{template "bar" (bar .Query .Chrome)}}
 <div class="wrap">
 <main id="main" class="list">
 <h1 class="error">{{t "errors.heading" .Code}}</h1>

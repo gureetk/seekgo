@@ -19,6 +19,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /opensearch.xml", s.handleOpenSearch)
 	mux.HandleFunc("GET /engines", s.handleEngines)
 	mux.HandleFunc("POST /engines", s.handleEngineRetry)
+	mux.HandleFunc("GET /preferences", s.handlePreferences)
+	mux.HandleFunc("POST /preferences", s.handlePreferencesPost)
 	mux.Handle("GET /static/", s.staticHandler())
 	mux.Handle("GET "+imgproxy.Path, s.limitImages(s.img))
 	return mux

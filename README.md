@@ -155,7 +155,13 @@ Proxied thumbnails are cached on disk in the `img` subdirectory of
 oldest first out. If that directory cannot be written, Seekgo logs a warning
 and serves images without a disk cache. An empty `cache_dir` turns the cache
 off. Set `server.secret` to keep proxied image URLs valid across restarts;
-when it is empty, each start signs with a new random key.
+when it is empty, each start signs with a new random key. A secret that is
+set must have 16 characters or more, and `-check-config` shows it as
+`<redacted>`.
+
+`deploy/config.toml`, which `install.sh` writes to
+`/etc/seekgo/config.toml`, lists every key there is with its default and a
+comment.
 
 The default listen address is loopback, which suits a reverse proxy on the
 same host. In a container, or for a bare binary opened from another
@@ -309,10 +315,38 @@ With `[api] enabled = true` in the config (or `SEEKGO_API_ENABLED=true`),
 `content`, `engine`, `engines`, `positions`, `score` and `category`, and
 for images `img_src` and `thumbnail_src` at their original addresses),
 `infoboxes`, `suggestions`, and `unresponsive_engines` as
-`[engine, reason]` pairs. `pageno` picks the page and
-`categories=images` asks for images. With the API off,
+`[engine, reason]` pairs. With the API off,
 `format=json` answers 403, as SearXNG does. A search in which every
 engine failed is still a 200, with the engines in `unresponsive_engines`.
+
+`/search` takes SearXNG's parameter names, by GET and by POST, for the
+page and for JSON. Every other parameter is ignored, and so is a value
+that is not on the list below: the search goes on with the default.
+
+| Parameter | Values |
+| --- | --- |
+| `q` | the search text, 500 characters at most |
+| `format` | `json`, or the page |
+| `categories` | a comma-separated list; the first of `general` and `images` counts |
+| `pageno` | 1 to 10 |
+| `language` | `all`, `auto` or empty for each engine's default, else a language such as `de` or `en-GB` |
+| `safesearch` | `0` off, `1` moderate (the default), `2` strict |
+| `engines` | a comma-separated list of engine names; only engines enabled on this server count, and if none is left for the category the parameter is ignored |
+
+With `[api] key` set (or `SEEKGO_API_KEY`), of 16 characters or more,
+every `format=json` request must carry the key in one of three places:
+
+```sh
+curl -H 'Authorization: Bearer <key>' 'http://127.0.0.1:8087/search?q=test&format=json'
+curl -H 'X-API-Key: <key>' 'http://127.0.0.1:8087/search?q=test&format=json'
+curl --data-urlencode 'q=test' -d format=json --data-urlencode 'api_key=<key>' http://127.0.0.1:8087/search
+```
+
+A missing or wrong key gets 401 with `WWW-Authenticate: Bearer`. A key in
+the URL's query string (`?api_key=…`) is refused with 400, whether or not
+a key is set: a URL ends up in the access logs of every proxy on the way,
+in shell history and in browser history, where a header or a POST body
+does not. The page needs no key.
 
 To check a running server, `scripts/smoke.sh` asks for one search and
 prints the result count and any unresponsive engines. It needs `curl`
@@ -321,6 +355,65 @@ and `jq` or `python3`, and exits 0 when there are results:
 ```sh
 scripts/smoke.sh http://127.0.0.1:8087 "rust programming"
 ```
+
+## Limits
+
+Each visitor has a token bucket on `/search` and another on `/img`, kept
+in memory only. A visitor is an address; an IPv6 address counts as its
+/64. `[limits]` sets them:
+
+```toml
+[limits]
+search = "30/m"      # searches, with a burst of search_burst
+search_burst = 10
+images = "600/m"     # proxied images: one first page of pictures can hold about 230
+images_burst = 300
+concurrent = 8       # searches that ask engines at the same time
+```
+
+`"off"` switches a rate off, and `0` the concurrency cap. Over a rate,
+`/search` answers 429 with `Retry-After` (the error page, or the JSON
+error for `format=json`), and `/img` a bare 429. The limit is checked
+before the API key and before any engine is asked. A search answered
+from the cache takes no place under `concurrent`; one that finds no free
+place waits up to 2 seconds, then gets 503 with `Retry-After`. An address
+is forgotten after 10 minutes without a request, and the table holds
+20,000 addresses at most.
+
+The visitor's address is the TCP peer. Behind a reverse proxy every
+visitor would then be the proxy and share one allowance, so put the
+proxy in `server.trusted_proxies` (`["127.0.0.1"]` for one on the same
+host). For a trusted peer, Seekgo reads `X-Forwarded-For` from right to
+left, skips the trusted proxies, and takes the first other address:
+entries further left are the client's to write, and are not believed.
+`X-Forwarded-For` from a peer that is not trusted is ignored, with one
+warning in the log for each start. No visitor's address is ever logged.
+
+## Preferences
+
+`/preferences` sets the theme (system, dark or light), safe search, which
+of the server's enabled engines to use, the search method, the image
+proxy and the infoboxes. Each engine's order and weight are shown there,
+from the server's config. Save keeps the choices in one cookie,
+`seekgo_prefs`, which holds only the values that differ from the
+defaults (`Path=/`, one year, `HttpOnly`, `SameSite=Lax`, and `Secure`
+over HTTPS); Reset deletes it. Nothing is kept on the server. The form
+only works from this server's own pages. The `safesearch` and `engines`
+parameters win over the cookie, and `format=json` never reads it.
+
+- **Search method POST** makes every search form post, and turns the
+  page numbers and the All and Images tabs into small forms, so the
+  search text is in no URL: not in the address bar, the browser history
+  or a reverse proxy's access log. A reverse proxy such as nginx or Caddy
+  logs the query string of every GET request by default, search text
+  included. `/opensearch.xml` stays GET, so a browser's search box still
+  uses GET.
+- **Image proxy off** loads the images page and the infobox picture
+  straight from the engines' image hosts, with `referrerpolicy="no-referrer"`,
+  and only those pages allow `img-src https:`. The image hosts then see
+  the visitor's address.
+- **Infoboxes off** draws no box and sends nothing to Wikipedia for that
+  visitor's searches.
 
 ## Licence
 

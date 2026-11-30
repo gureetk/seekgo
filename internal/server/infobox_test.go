@@ -188,15 +188,15 @@ func TestJSONInfobox(t *testing.T) {
 
 func TestMakeInfobox(t *testing.T) {
 	s := newTestServer(t, nil)
-	if got := s.makeInfobox(nil); got != nil {
+	if got := s.makeInfobox(nil, false); got != nil {
 		t.Errorf("makeInfobox(nil) = %+v", got)
 	}
-	got := s.makeInfobox(&ibox.Box{Kind: ibox.Calculator, Summary: "1 + 1 = 2"})
+	got := s.makeInfobox(&ibox.Box{Kind: ibox.Calculator, Summary: "1 + 1 = 2"}, false)
 	want := &infobox{Kind: "calculator", Title: "Calculator", Summary: "1 + 1 = 2"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
-	got = s.makeInfobox(&ibox.Box{Kind: ibox.Wikipedia, Title: "Go", Summary: "s", Facts: []ibox.Fact{{Label: "a", Value: "b"}}, URL: "https://x.example/", Source: "wikipedia"})
+	got = s.makeInfobox(&ibox.Box{Kind: ibox.Wikipedia, Title: "Go", Summary: "s", Facts: []ibox.Fact{{Label: "a", Value: "b"}}, URL: "https://x.example/", Source: "wikipedia"}, false)
 	want = &infobox{Kind: "wikipedia", Title: "Go", Summary: "s", Facts: []fact{{"a", "b"}}, URL: "https://x.example/", Source: "wikipedia"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
@@ -209,11 +209,11 @@ func TestStartInfoboxSkipsOtherCategoriesAndPages(t *testing.T) {
 		"page 2": {Text: "2+2", Category: engine.Web, Page: 2},
 		"images": {Text: "2+2", Category: engine.Images},
 	} {
-		if got := s.startInfobox(t.Context(), q)(); got != nil {
+		if got := s.startInfobox(t.Context(), q, searchOptions{})(); got != nil {
 			t.Errorf("%s: box %+v", name, got)
 		}
 	}
-	if got := s.startInfobox(t.Context(), engine.Query{Text: "2+2"})(); got == nil || got.Summary != "2 + 2 = 4" {
+	if got := s.startInfobox(t.Context(), engine.Query{Text: "2+2"}, searchOptions{})(); got == nil || got.Summary != "2 + 2 = 4" {
 		t.Errorf("page 1 of a web search: %+v", got)
 	}
 }

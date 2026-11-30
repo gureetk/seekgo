@@ -25,6 +25,12 @@ type searchOptions struct {
 	// order, or is nil for every enabled engine. A choice that leaves no
 	// engine for the query's category is ignored for that category.
 	only []string
+	// directImages gives image results their own thumbnail addresses, and
+	// the infobox its picture's, unsigned: the visitor switched the image
+	// proxy off.
+	directImages bool
+	// noInfobox draws no box and sends nothing to Wikipedia.
+	noInfobox bool
 }
 
 // parseCategories reads SearXNG's categories parameter, a comma-separated

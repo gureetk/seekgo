@@ -65,13 +65,13 @@ func buildWikipedia(cfg *config.Config, version string, client netx.Client) (*ib
 // for at most what is left of it, and a slow or failed one only leaves the
 // box out: it is no engine, never in the health records or the notice, and
 // never fails a search.
-func (s *Server) startInfobox(ctx context.Context, q engine.Query) func() *infobox {
+func (s *Server) startInfobox(ctx context.Context, q engine.Query, opts searchOptions) func() *infobox {
 	none := func() *infobox { return nil }
-	if q.CategoryOrWeb() != engine.Web || q.PageNumber() != 1 {
+	if opts.noInfobox || q.CategoryOrWeb() != engine.Web || q.PageNumber() != 1 {
 		return none
 	}
 	if b := ibox.Local(q.Text); b != nil {
-		box := s.makeInfobox(b)
+		box := s.makeInfobox(b, opts.directImages)
 		return func() *infobox { return box }
 	}
 	if s.wiki == nil || !ibox.TopicLike(q.Text) {
@@ -94,7 +94,7 @@ func (s *Server) startInfobox(ctx context.Context, q engine.Query) func() *infob
 			s.log.Debug("wikipedia: no box", "error", s.errText(err, q.Text))
 			return
 		}
-		found = s.makeInfobox(b)
+		found = s.makeInfobox(b, opts.directImages)
 	}()
 	var once sync.Once
 	var box *infobox
@@ -107,8 +107,9 @@ func (s *Server) startInfobox(ctx context.Context, q engine.Query) func() *infob
 // makeInfobox turns what a lookup found into the page's box. The calculator
 // and the unit converter have no title of their own: the catalog names them.
 // A thumbnail is signed for the image proxy, so that the page never links
-// an image host; if it cannot be signed the box has no image.
-func (s *Server) makeInfobox(b *ibox.Box) *infobox {
+// an image host; if it cannot be signed the box has no image. With direct
+// (the visitor switched the proxy off) it keeps its own address.
+func (s *Server) makeInfobox(b *ibox.Box, direct bool) *infobox {
 	if b == nil {
 		return nil
 	}
@@ -119,7 +120,9 @@ func (s *Server) makeInfobox(b *ibox.Box) *infobox {
 	if strings.TrimSpace(out.Title) == "" {
 		out.Title = s.msg("infobox." + string(b.Kind))
 	}
-	if b.Image != "" {
+	if b.Image != "" && direct {
+		out.Image = b.Image
+	} else if b.Image != "" {
 		if signed, err := s.img.Sign(b.Image); err == nil {
 			out.Image = signed
 		}

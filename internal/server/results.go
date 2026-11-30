@@ -79,6 +79,7 @@ type webSearchFunc func(ctx context.Context, q engine.Query, opts searchOptions)
 // resultsView is what results.html renders. Every URL in it has passed
 // safeURL.
 type resultsView struct {
+	Chrome  chrome
 	Query   string
 	Results []resultItem
 	Infobox *infoboxView
@@ -89,6 +90,7 @@ type resultsView struct {
 
 // errorView is what error.html renders.
 type errorView struct {
+	Chrome  chrome
 	Code    int
 	Query   string
 	Message string
@@ -110,14 +112,20 @@ type infoboxView struct {
 	Answer bool
 	Facts  []fact
 	URL    string // empty when the source link was unsafe
-	// Image is a signed /img path, or empty.
+	// Image is a signed /img path, or empty. With Direct it is the
+	// image's own https address instead.
 	Image  string
+	Direct bool
 	Source string
 }
 
 // imagesView is what images.html renders. Every link in it has passed
 // safeURL, and every thumbnail is a signed /img path.
 type imagesView struct {
+	Chrome chrome
+	// Direct: the thumbnails are the engines' own https addresses, as the
+	// visitor switched the image proxy off.
+	Direct bool
 	Query  string
 	Images []imageItem
 	// Summary is the line above the grid: how many images, from how many
@@ -153,7 +161,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			s.jsonError(w, code, msg)
 			return
 		}
-		s.errorPage(w, code, "", msg, "")
+		s.errorPage(w, r, code, "", msg, "")
 	}
 	if err := r.ParseForm(); err != nil {
 		fail(http.StatusBadRequest, s.msg("errors.bad_request"))
@@ -192,14 +200,28 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, s.msg("errors.query_too_long", maxQueryLen))
 		return
 	}
+	// The visitor's preferences are the defaults of a search for the
+	// page, and the parameters win over them. format=json never reads
+	// the cookie.
+	p := defaultPrefs()
+	if !asJSON {
+		p = s.prefsFor(r)
+	}
 	q := engine.Query{
 		Text:       text,
 		Category:   parseCategories(r.Form.Get("categories")),
 		Page:       parsePage(r.Form.Get("pageno")),
-		SafeSearch: parseSafeSearch(r.Form.Get("safesearch"), engine.SafeModerate),
+		SafeSearch: parseSafeSearch(r.Form.Get("safesearch"), p.Safe),
 	}
 	q.Language, q.Region = parseLanguage(r.Form.Get("language"))
-	opts := searchOptions{only: s.parseEngines(r.Form.Get("engines"))}
+	opts := searchOptions{
+		only:         s.parseEngines(r.Form.Get("engines")),
+		directImages: p.DirectImages,
+		noInfobox:    p.NoInfobox,
+	}
+	if opts.only == nil {
+		opts.only = s.onEngines(p)
+	}
 	if asJSON {
 		s.searchJSON(w, r, q, opts)
 		return
@@ -214,25 +236,31 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		var none *errNoAnswer
 		if errors.As(err, &none) {
 			s.log.Warn("search failed", "err", err)
-			s.errorPage(w, http.StatusBadGateway, text, s.msg("errors.search_failed"), s.notice(none.names))
+			s.errorPage(w, r, http.StatusBadGateway, text, s.msg("errors.search_failed"), s.notice(none.names))
 			return
 		}
 		// The visitor went away before the engines answered.
 		s.log.Debug("search abandoned", "err", err)
-		s.errorPage(w, http.StatusBadGateway, text, s.msg("errors.search_failed"), "")
+		s.errorPage(w, r, http.StatusBadGateway, text, s.msg("errors.search_failed"), "")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if p.DirectImages {
+		// Only these pages load pictures from the image hosts.
+		w.Header().Set("Content-Security-Policy", ContentSecurityPolicyDirectImages)
+	}
 	if q.IsImages() {
-		v := buildImagesView(text, q.PageNumber(), res)
+		v := buildImagesView(text, q.PageNumber(), res, p.DirectImages)
+		v.Chrome = p.chrome()
 		v.Notice = s.notice(res.Unresponsive)
 		if len(v.Images) > 0 {
-			v.Summary = s.imagesSummary(len(v.Images), res.Engines)
+			v.Summary = s.imagesSummary(len(v.Images), res.Engines, p.DirectImages)
 		}
 		s.render(w, "images.html", v)
 		return
 	}
-	v := buildResultsView(text, q.PageNumber(), res)
+	v := buildResultsView(text, q.PageNumber(), res, p.DirectImages)
+	v.Chrome = p.chrome()
 	v.Notice = s.notice(res.Unresponsive)
 	s.render(w, "results.html", v)
 }
@@ -246,7 +274,7 @@ func (s *Server) busy(w http.ResponseWriter, fail func(int, string)) {
 
 // imagesSummary is the line above the image grid, such as "35 images
 // from 2 engines · loaded through this server".
-func (s *Server) imagesSummary(images, engines int) string {
+func (s *Server) imagesSummary(images, engines int, direct bool) string {
 	count := s.msg("results.images_count", images)
 	if images == 1 {
 		count = s.msg("results.images_count_one")
@@ -259,6 +287,9 @@ func (s *Server) imagesSummary(images, engines int) string {
 	if engines > 0 {
 		line += " " + from
 	}
+	if direct {
+		return line + " · " + s.msg("results.images_direct")
+	}
 	return line + " · " + s.msg("results.images_proxied")
 }
 
@@ -269,9 +300,10 @@ func normalizeQuery(q string) string {
 }
 
 // errorPage renders error.html, in the look B frame, with this status.
-func (s *Server) errorPage(w http.ResponseWriter, code int, query, message, notice string) {
+func (s *Server) errorPage(w http.ResponseWriter, r *http.Request, code int, query, message, notice string) {
 	var buf bytes.Buffer
-	if err := s.tmpl.ExecuteTemplate(&buf, "error.html", errorView{Code: code, Query: query, Message: message, Notice: notice}); err != nil {
+	v := errorView{Chrome: s.chromeFor(r), Code: code, Query: query, Message: message, Notice: notice}
+	if err := s.tmpl.ExecuteTemplate(&buf, "error.html", v); err != nil {
 		s.log.Error("template", "name", "error.html", "err", err)
 		http.Error(w, http.StatusText(code), code)
 		return
@@ -309,7 +341,7 @@ func parsePage(v string) int {
 	return min(n, maxPage)
 }
 
-func buildResultsView(q string, page int, res webPage) resultsView {
+func buildResultsView(q string, page int, res webPage, direct bool) resultsView {
 	last := res.Last
 	if len(res.Results) == 0 {
 		last = page
@@ -341,6 +373,8 @@ func buildResultsView(q string, page int, res webPage) resultsView {
 		}
 		if proxiedImage(ib.Image) {
 			box.Image = ib.Image
+		} else if u, ok := directImage(ib.Image); ok && direct {
+			box.Image, box.Direct = u, true
 		}
 		v.Infobox = box
 	}
@@ -348,16 +382,25 @@ func buildResultsView(q string, page int, res webPage) resultsView {
 }
 
 // buildImagesView keeps the image results with a safe link and a proxied
-// thumbnail, in order.
-func buildImagesView(q string, page int, res webPage) imagesView {
+// thumbnail, in order. With direct, the thumbnail must be an https
+// address instead.
+func buildImagesView(q string, page int, res webPage, direct bool) imagesView {
 	last := res.Last
 	if len(res.Results) == 0 {
 		last = page
 	}
-	v := imagesView{Query: q, Pages: makePager(page, last)}
+	v := imagesView{Query: q, Pages: makePager(page, last), Direct: direct}
 	for _, r := range res.Results {
 		u, ok := safeURL(r.URL)
-		if !ok || !proxiedImage(r.Thumbnail) {
+		if !ok {
+			continue
+		}
+		thumb := r.Thumbnail
+		if direct {
+			if thumb, ok = directImage(r.Thumbnail); !ok {
+				continue
+			}
+		} else if !proxiedImage(thumb) {
 			continue
 		}
 		host := strings.TrimPrefix(u.Hostname(), "www.")
@@ -365,7 +408,7 @@ func buildImagesView(q string, page int, res webPage) imagesView {
 		if title == "" {
 			title = host
 		}
-		v.Images = append(v.Images, imageItem{URL: u.String(), Host: host, Title: title, Thumb: r.Thumbnail})
+		v.Images = append(v.Images, imageItem{URL: u.String(), Host: host, Title: title, Thumb: thumb})
 	}
 	if len(v.Images) == 0 {
 		v.Pages = makePager(page, page)
@@ -389,6 +432,17 @@ func proxiedImage(src string) bool {
 		}
 	}
 	return true
+}
+
+// directImage accepts an image's own address for a visitor who switched
+// the image proxy off: an https URL, which the page's policy then allows
+// as img-src. It returns the URL as the page writes it.
+func directImage(src string) (string, bool) {
+	u, ok := safeURL(src)
+	if !ok || u.Scheme != "https" || len(src) > maxImageSrcLen {
+		return "", false
+	}
+	return u.String(), true
 }
 
 // safeURL accepts only absolute http and https URLs with a host. Pages

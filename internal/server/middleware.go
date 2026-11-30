@@ -13,6 +13,12 @@ import (
 const ContentSecurityPolicy = "default-src 'none'; img-src 'self'; style-src 'self'; " +
 	"form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
+// ContentSecurityPolicyDirectImages replaces it on the results and images
+// pages of a visitor who switched the image proxy off: the pictures load
+// from the image hosts' https addresses.
+const ContentSecurityPolicyDirectImages = "default-src 'none'; img-src 'self' https:; style-src 'self'; " +
+	"form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
 // securityHeaders sets the plan's headers on every response, errors included.
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

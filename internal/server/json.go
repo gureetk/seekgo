@@ -91,7 +91,7 @@ func searchCategory(c engine.Category) string {
 // failed is still a 200, with the engines in unresponsive_engines, as in
 // SearXNG.
 func (s *Server) searchJSON(w http.ResponseWriter, r *http.Request, q engine.Query, opts searchOptions) {
-	wait := s.startInfobox(r.Context(), q)
+	wait := s.startInfobox(r.Context(), q, opts)
 	run, err := s.runSearch(r.Context(), q, opts)
 	if err != nil {
 		if errors.As(err, new(errBusy)) {

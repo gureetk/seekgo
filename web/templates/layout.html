@@ -1,14 +1,15 @@
 {{/* SPDX-License-Identifier: AGPL-3.0-or-later */}}
-{{/* Shared parts of every page. "head" takes the page title. */}}
+{{/* Shared parts of every page. "head" takes a headData: the page title,
+and the theme chosen in Preferences, if any. */}}
 {{define "head" -}}
 <!doctype html>
-<html lang="{{lang}}">
+<html lang="{{lang}}"{{with .Theme}} data-theme="{{.}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
-<title>{{.}}</title>
+<title>{{.Title}}</title>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="search" type="application/opensearchdescription+xml" href="/opensearch.xml" title="{{t "site.name"}}">
 </head>
@@ -18,9 +19,9 @@
 <a class="skip" href="#main">{{t "nav.skip"}}</a>
 {{- end}}
 
-{{/* The top bar of the results and error pages. It takes the query.
-"bar-images" is the same bar for the images page, whose searches stay
-image searches. */}}
+{{/* The top bar of the results and error pages. It takes a barData: the
+query, and whether searches post. "bar-images" is the same bar for the
+images page, whose searches stay image searches. */}}
 {{define "bar" -}}
 {{template "bar-open" .}}
 {{template "bar-close"}}
@@ -36,8 +37,8 @@ image searches. */}}
 <header class="bar">
 <div class="bar-in">
 <a class="brand" href="/">{{t "site.name"}}</a>
-<form class="bar-search" action="/search" method="get" role="search">
-<input type="search" name="q" value="{{.}}" aria-label="{{t "results.search_label"}}" maxlength="500" autocomplete="off">
+<form class="bar-search" action="/search" method="{{if .Post}}post{{else}}get{{end}}" role="search">
+<input type="search" name="q" value="{{.Query}}" aria-label="{{t "results.search_label"}}" maxlength="500" autocomplete="off">
 {{- end}}
 
 {{define "bar-close" -}}
@@ -45,4 +46,55 @@ image searches. */}}
 <a class="prefs" href="/preferences">{{t "nav.preferences"}}</a>
 </div>
 </header>
+{{- end}}
+
+{{/* The All and Images tabs. They take a navData. With the POST
+preference each tab is a small form, so the search text is in no URL. */}}
+{{define "tabs" -}}
+<nav class="tabs" aria-label="{{t "results.tabs_label"}}">
+{{- if .Post}}
+<form action="/search" method="post"><input type="hidden" name="q" value="{{.Query}}"><button type="submit"{{if not .Images}} aria-current="page"{{end}}>{{t "results.tab_all"}}</button></form>
+<form action="/search" method="post"><input type="hidden" name="q" value="{{.Query}}"><input type="hidden" name="categories" value="images"><button type="submit"{{if .Images}} aria-current="page"{{end}}>{{t "results.tab_images"}}</button></form>
+{{- else}}
+<a href="/search?q={{.Query}}"{{if not .Images}} aria-current="page"{{end}}>{{t "results.tab_all"}}</a>
+<a href="/search?q={{.Query}}&amp;categories=images"{{if .Images}} aria-current="page"{{end}}>{{t "results.tab_images"}}</a>
+{{- end}}
+</nav>
+{{- end}}
+
+{{/* The page numbers. They take a navData. With the POST preference they
+are the buttons of one form. */}}
+{{define "pager" -}}
+{{- $n := .}}
+{{- with .Pages}}{{if or .Prev .Next}}
+<nav class="pages" aria-label="{{t "results.pages_label"}}">
+{{- if $n.Post}}
+<form action="/search" method="post">
+<input type="hidden" name="q" value="{{$n.Query}}">
+{{- if $n.Images}}
+<input type="hidden" name="categories" value="images">
+{{- end}}
+{{- if .Prev}}
+<button class="step" type="submit" name="pageno" value="{{.Prev}}">{{t "results.prev"}}</button>
+{{- end}}
+{{- range .Numbers}}
+<button type="submit" name="pageno" value="{{.N}}"{{if .Current}} aria-current="page"{{end}}>{{.N}}</button>
+{{- end}}
+{{- if .Next}}
+<button class="step" type="submit" name="pageno" value="{{.Next}}">{{t "results.next"}}</button>
+{{- end}}
+</form>
+{{- else}}
+{{- if .Prev}}
+<a class="step" href="/search?q={{$n.Query}}{{if $n.Images}}&amp;categories=images{{end}}&amp;pageno={{.Prev}}" rel="prev">{{t "results.prev"}}</a>
+{{- end}}
+{{- range .Numbers}}
+<a href="/search?q={{$n.Query}}{{if $n.Images}}&amp;categories=images{{end}}&amp;pageno={{.N}}"{{if .Current}} aria-current="page"{{end}}>{{.N}}</a>
+{{- end}}
+{{- if .Next}}
+<a class="step" href="/search?q={{$n.Query}}{{if $n.Images}}&amp;categories=images{{end}}&amp;pageno={{.Next}}" rel="next">{{t "results.next"}}</a>
+{{- end}}
+{{- end}}
+</nav>
+{{- end}}{{end}}
 {{- end}}
