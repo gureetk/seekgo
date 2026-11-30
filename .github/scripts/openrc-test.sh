@@ -4,6 +4,11 @@
 # Installs Seekgo with install.sh and drives the OpenRC service.
 set -eux
 
+# CI never talks to a search engine: every binary started here sends
+# engine requests to a proxy on a closed port, so Mojeek's handshake at
+# start fails at once. The service gets it from /etc/conf.d/seekgo below.
+export SEEKGO_OUTBOUND_PROXY=http://127.0.0.1:9
+
 apk add --no-cache openrc >/dev/null
 # Let OpenRC run services in a container it did not boot. These lines
 # change only the container, not the service script.
@@ -31,10 +36,14 @@ test -L /etc/runlevels/default/seekgo
 test "$(stat -c %U:%G /etc/seekgo/config.toml)" = root:seekgo
 test "$(stat -c %U /var/log/seekgo)" = seekgo
 
+# Before the service first starts (see the top).
+echo "export SEEKGO_OUTBOUND_PROXY=$SEEKGO_OUTBOUND_PROXY" >/etc/conf.d/seekgo
+
 rc-service seekgo start
 healthy
 rc-service seekgo status
 test "$(ps -o user,comm | awk '$2 == "seekgo" { print $1 }')" = seekgo
+tr '\0' '\n' <"/proc/$(pidof seekgo)/environ" | grep -qx "SEEKGO_OUTBOUND_PROXY=$SEEKGO_OUTBOUND_PROXY"
 /usr/local/bin/seekgo -config /etc/seekgo/config.toml -healthcheck
 
 pid1=$(pidof seekgo)

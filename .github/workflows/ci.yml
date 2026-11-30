@@ -140,7 +140,11 @@ jobs:
         run: |
           (cd dist && sha256sum -c seekgo-linux-amd64.sha256 fetchfixtures-linux-amd64.sha256)
           chmod +x dist/seekgo-linux-amd64 dist/fetchfixtures-linux-amd64
+          # CI never talks to a search engine. Every binary started here
+          # (docker exec too) sends engine requests to a proxy on a closed
+          # port, so Mojeek's handshake at start fails at once.
           docker run -d --name seekgo -p 127.0.0.1:8087:8087 \
+            -e SEEKGO_OUTBOUND_PROXY=http://127.0.0.1:9 \
             -v "$PWD/dist:/opt/seekgo:ro" -w /srv/empty \
             "${{ matrix.image }}" /opt/seekgo/seekgo-linux-amd64 -listen 0.0.0.0:8087
       - name: Check /healthz, the home page and -healthcheck
@@ -158,6 +162,7 @@ jobs:
           docker exec seekgo /opt/seekgo/seekgo-linux-amd64 -version
           docker exec seekgo /opt/seekgo/fetchfixtures-linux-amd64 -version
           test -z "$(docker exec seekgo ls -A /srv/empty)"
+          docker exec seekgo sh -c 'tr "\0" "\n" </proc/1/environ' | grep -qx 'SEEKGO_OUTBOUND_PROXY=http://127.0.0.1:9'
       - name: Stop with SIGTERM and expect a clean exit
         run: |
           docker stop -t 15 seekgo
@@ -166,6 +171,8 @@ jobs:
           echo "exit code: ${code}"
           test "${code}" = 0
           grep -q 'seekgo started' seekgo.log
+          # Mojeek's handshake went to the closed proxy, not to Mojeek.
+          grep 'msg="engine handshake failed" engine=mojeek' seekgo.log | grep -q '127.0.0.1:9'
           if grep -q 'embedded fallback' seekgo.log; then
             echo "CA roots: embedded fallback in use (image has none)"
           else

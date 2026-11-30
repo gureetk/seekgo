@@ -74,6 +74,7 @@ func TestClassify(t *testing.T) {
 		{nil, nil, NoResults},
 		{[]Result{}, nil, NoResults},
 		{nil, ErrSkip, Skipped},
+		{nil, fmt.Errorf("mojeek: no token yet: %w", ErrNotReady), NotReady},
 		{nil, fmt.Errorf("bing: %w", ErrCaptcha), Captcha},
 		{nil, fmt.Errorf("mojeek: solve: %w", netx.ErrChallengeFailed), Captcha},
 		{nil, ErrBlocked, Blocked},
@@ -90,7 +91,7 @@ func TestClassify(t *testing.T) {
 			t.Errorf("Classify(%d results, %v) = %q, want %q", len(c.results), c.err, got, c.want)
 		}
 	}
-	for o, want := range map[Outcome]bool{OK: false, NoResults: false, Skipped: false, Captcha: true, Timeout: true, Failed: true} {
+	for o, want := range map[Outcome]bool{OK: false, NoResults: false, Skipped: false, NotReady: true, Captcha: true, Timeout: true, Failed: true} {
 		if o.Unresponsive() != want {
 			t.Errorf("%q.Unresponsive() = %v", o, !want)
 		}

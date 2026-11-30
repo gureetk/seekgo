@@ -135,7 +135,7 @@ func TestEmptyResultsDoNotSuspend(t *testing.T) {
 
 func TestIgnoredOutcomes(t *testing.T) {
 	tr, _ := newTracker(t)
-	for _, o := range []engine.Outcome{engine.Skipped, engine.Suspended, engine.RateCapped, ""} {
+	for _, o := range []engine.Outcome{engine.Skipped, engine.Suspended, engine.RateCapped, engine.NotReady, ""} {
 		one(tr, "e", o)
 	}
 	if st := tr.Status("e"); st.State != Healthy || st.Searches != 0 {

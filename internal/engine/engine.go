@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 
 	"github.com/gureetk/seekgo/internal/netx"
@@ -25,10 +26,11 @@ type Engine interface {
 
 // Warmer is an engine that prepares in the background before it can
 // search, such as one that needs a token from a handshake. The server
-// calls Warm once with the engine's client when it starts serving, and the
-// returned function when it stops.
+// calls Warm once with the engine's client and its own logger when it
+// starts serving, and the returned function when it stops. Until it is
+// ready, the engine's Search returns ErrNotReady.
 type Warmer interface {
-	Warm(c netx.Client) (stop func())
+	Warm(c netx.Client, log *slog.Logger) (stop func())
 }
 
 // Info describes an engine.

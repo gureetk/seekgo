@@ -376,16 +376,18 @@ func TestBuildEngines(t *testing.T) {
 type warmEngine struct {
 	staticEngine
 	client  netx.Client
+	log     *slog.Logger
 	stopped atomic.Bool
 }
 
-func (e *warmEngine) Warm(c netx.Client) func() {
-	e.client = c
+func (e *warmEngine) Warm(c netx.Client, log *slog.Logger) func() {
+	e.client, e.log = c, log
 	return func() { e.stopped.Store(true) }
 }
 
 // Building the engines starts nothing; warm starts each Warmer with its
-// own client, and close stops it. Only Serve calls warm.
+// own client and the server's logger, and close stops it. Only Serve calls
+// warm.
 func TestWarmEngines(t *testing.T) {
 	w := &warmEngine{staticEngine: staticEngine{id: "w", name: "W"}}
 	es := &engineSet{registry: engine.NewRegistry(), clients: map[string]netx.Client{}}
@@ -400,9 +402,10 @@ func TestWarmEngines(t *testing.T) {
 	if w.client != nil {
 		t.Fatal("warmed before warm")
 	}
-	es.warm()
-	if w.client != c {
-		t.Errorf("Warm got %v, want the engine's client", w.client)
+	log := slog.New(slog.DiscardHandler)
+	es.warm(log)
+	if w.client != c || w.log != log {
+		t.Errorf("Warm got %v and %v, want the engine's client and the logger", w.client, w.log)
 	}
 	es.close()
 	if !w.stopped.Load() {

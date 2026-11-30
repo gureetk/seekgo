@@ -108,6 +108,14 @@ browser add Seekgo as a search engine), `/img` (the image proxy: it serves
 only thumbnail URLs that Seekgo signed with `server.secret`, and refuses
 private, loopback and link-local addresses and ports other than 80 and 443).
 
+With Mojeek enabled, Seekgo contacts Mojeek when it starts and about once
+an hour for a new token, also when nobody searches; `[engines.mojeek]
+enabled = false` stops that. Until the first token arrives, Mojeek is
+listed as "warming up" and does not count against its health. After three
+failed handshakes in a row it counts as a captcha. A failed handshake is
+logged at warn level and tried again after a pause that doubles each time,
+from 1 minute up to 1 hour.
+
 ## Config
 
 The config is optional: the defaults work with no file. Seekgo looks for a
