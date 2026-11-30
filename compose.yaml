@@ -28,8 +28,9 @@ services:
     # "seekgo -healthcheck" in the container, which exits 0 when /healthz
     # answers. It is the CMD form because the image has no shell.
     # The image also sets start_interval to 2s. That is left out here:
-    # Docker then checks every 5s during start_period, and podman-compose
-    # would turn the key into an option of Podman's separate startup check.
+    # Docker takes what a health check leaves out from the image, and
+    # podman-compose would turn the key into an option of Podman's separate
+    # startup check, which has no such command here.
     healthcheck:
       test: ["CMD", "/seekgo", "-healthcheck"]
       interval: 30s
