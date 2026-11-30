@@ -4,6 +4,7 @@
 #
 #   podman compose up -d        (or: docker compose up -d)
 #   curl http://127.0.0.1:8087/healthz
+#   podman ps                   (or: docker compose ps) says "(healthy)"
 #
 # Upgrade:  podman compose pull && podman compose up -d
 # Remove:   podman compose down       (add -v to delete the image cache too)
@@ -22,6 +23,20 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # The image has this health check too. It is written out here because
+    # Podman does not always read a health check from an image. It runs
+    # "seekgo -healthcheck" in the container, which exits 0 when /healthz
+    # answers. It is the CMD form because the image has no shell.
+    # The image also sets start_interval to 2s. That is left out here:
+    # Docker takes what a health check leaves out from the image, and
+    # podman-compose would turn the key into an option of Podman's separate
+    # startup check, which has no such command here.
+    healthcheck:
+      test: ["CMD", "/seekgo", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
     ports:
       # Loopback only, which suits a reverse proxy on this host. To open
       # Seekgo to the network, publish it on every interface instead:
