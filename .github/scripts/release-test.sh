@@ -111,12 +111,12 @@ done
 
 publish() {
 	SEEKGO_DRY_RUN=1 GH_REPO=gureetk/seekgo GITHUB_SHA=$sha SEEKGO_NOTES="$tmp/notes-$1.md" \
-		SEEKGO_KIND=$1 SEEKGO_RELEASE_TAG=$2 SEEKGO_VERSION=$3 \
+		SEEKGO_KIND=$1 SEEKGO_RELEASE_TAG=$2 SEEKGO_VERSION=$3 SEEKGO_IMAGE_TAGS=$4 \
 		sh "$here/publish-release.sh" "$dist"
 }
 
 # The tag path.
-out=$(publish tag v1.2.3 1.2.3) || fail "publishing a tag failed"
+out=$(publish tag v1.2.3 1.2.3 "1.2.3 latest") || fail "publishing a tag failed"
 echo "$out"
 (cd "$dist" && sha256sum -c SHA256SUMS >/dev/null) || fail "SHA256SUMS does not check"
 for f in seekgo-linux-amd64 seekgo-linux-arm64 fetchfixtures-linux-amd64 seekgo-x86_64.apk seekgo-aarch64.apk install.sh compose.yaml; do
@@ -132,21 +132,21 @@ if echo "$out" | grep -q -e '--prerelease' -e 'release delete' -e '--target'; th
 	fail "the tag path deletes, or makes a pre-release, or has a target"
 fi
 grep -q 'releases/download/v1.2.3/seekgo-linux-' "$tmp/notes-tag.md" || fail "the notes do not name the release's URLs"
-grep -q 'ghcr.io/gureetk/seekgo:1.2.3' "$tmp/notes-tag.md" || fail "the notes do not name the image"
+grep -q 'SEEKGO_IMAGE=ghcr.io/gureetk/seekgo:1.2.3 ' "$tmp/notes-tag.md" || fail "the notes do not name the image"
 head -n 1 "$tmp/notes-tag.md" | grep -qx 'Seekgo 1.2.3.' || fail "the notes' first line"
 
 # The dev path: the same steps, other names.
 rm -f "$dist/SHA256SUMS"
-out=$(publish dev dev dev-abcdef1) || fail "publishing dev failed"
+out=$(publish dev dev dev-abcdef1 dev) || fail "publishing dev failed"
 echo "$out" | grep -q '^gh release delete dev --cleanup-tag --yes' || fail "the dev path does not replace the pre-release"
 echo "$out" | grep '^gh release create dev ' | grep -q -e '--prerelease' || fail "dev is not a pre-release"
 echo "$out" | grep '^gh release create dev ' | grep -q -e '--latest=false' || fail "dev is the latest release"
 echo "$out" | grep '^gh release create dev ' | grep -q "$dist/SHA256SUMS" || fail "dev: SHA256SUMS is not uploaded"
 grep -q 'releases/download/dev/seekgo-linux-' "$tmp/notes-dev.md" || fail "the dev notes do not name the dev URLs"
-grep -q 'ghcr.io/gureetk/seekgo:dev-abcdef1' "$tmp/notes-dev.md" || fail "the dev notes do not name the image"
+grep -q 'SEEKGO_IMAGE=ghcr.io/gureetk/seekgo:dev ' "$tmp/notes-dev.md" || fail "the dev notes do not name the image dev"
 
 # Nothing to publish for a pull request.
-if SEEKGO_DRY_RUN=1 GH_REPO=gureetk/seekgo GITHUB_SHA=$sha SEEKGO_KIND=ci SEEKGO_RELEASE_TAG=x SEEKGO_VERSION=x \
+if SEEKGO_DRY_RUN=1 GH_REPO=gureetk/seekgo GITHUB_SHA=$sha SEEKGO_KIND=ci SEEKGO_RELEASE_TAG=x SEEKGO_VERSION=x SEEKGO_IMAGE_TAGS=x \
 	sh "$here/publish-release.sh" "$dist" >/dev/null 2>&1; then
 	fail "publish-release.sh published for a ci run"
 fi
