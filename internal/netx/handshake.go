@@ -146,9 +146,10 @@ func (h *Handshake) Close() {
 }
 
 // kick starts a handshake unless one is running, the handshake is closed,
-// a valid token is stored (unless refresh), or a failure is too recent
-// (unless due: the retry timer says the pause is over). c replaces the
-// remembered client when it is not nil.
+// a valid token is stored (unless refresh: the refresh timer and the retry
+// timer run with one), or a failure is too recent (unless due: the retry
+// timer says the pause is over). c replaces the remembered client when it
+// is not nil.
 func (h *Handshake) kick(c Client, refresh bool) { h.start(c, refresh, false) }
 
 func (h *Handshake) start(c Client, refresh, due bool) {
@@ -191,7 +192,10 @@ func (h *Handshake) run(c Client) {
 		h.failures++
 		pause := retryAfter(h.failures, h.retryFirst, h.retryCap)
 		h.notBefore = now.Add(pause)
-		h.setTimer(pause, func() { h.start(nil, false, true) })
+		// The retry runs though a token may be stored: after a failed
+		// refresh the old token is still valid, and it would run out
+		// with no timer left if the retry gave way to it.
+		h.setTimer(pause, func() { h.start(nil, true, true) })
 		h.log.Warn("engine handshake failed", "engine", h.engine, "err", h.lastErr.Error(),
 			"failures", h.failures, "retry_in", pause.String())
 		return
