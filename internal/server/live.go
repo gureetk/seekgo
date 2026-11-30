@@ -13,6 +13,7 @@ import (
 	"github.com/gureetk/seekgo/internal/engine"
 	"github.com/gureetk/seekgo/internal/engine/bing"
 	"github.com/gureetk/seekgo/internal/engine/duckduckgo"
+	"github.com/gureetk/seekgo/internal/engine/mojeek"
 	"github.com/gureetk/seekgo/internal/health"
 	"github.com/gureetk/seekgo/internal/netx"
 	"github.com/gureetk/seekgo/internal/search"
@@ -24,6 +25,7 @@ import (
 var builtEngines = map[string]func() engine.Engine{
 	bing.Name:       func() engine.Engine { return bing.New() },
 	duckduckgo.Name: func() engine.Engine { return duckduckgo.New() },
+	mojeek.Name:     func() engine.Engine { return mojeek.New() },
 }
 
 // engineSet is the engines a server searches, with a netx client each.
@@ -50,6 +52,22 @@ func (es *engineSet) capReady(id string) bool {
 func (es *engineSet) takeToken(id string) bool {
 	c, ok := es.caps[id]
 	return !ok || c.Take()
+}
+
+// warm starts the background work of every engine that has some (an
+// engine.Warmer, such as Mojeek's handshake), each with its client. close
+// stops it. Only Serve calls this, so that tests never reach a live
+// engine.
+func (es *engineSet) warm() {
+	for _, id := range es.order {
+		e, ok := es.registry.Get(id)
+		if !ok {
+			continue
+		}
+		if w, ok := e.(engine.Warmer); ok {
+			es.closers = append(es.closers, w.Warm(es.clients[id]))
+		}
+	}
 }
 
 func (es *engineSet) close() {

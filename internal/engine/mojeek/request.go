@@ -3,7 +3,9 @@
 // Package mojeek is the Mojeek engine: web results, up to 10 pages. It
 // uses the plain client. Searching needs a token from a proof-of-work
 // handshake (an ALTCHA challenge), sent as the TokenCookie cookie. This
-// package has the request builders and the ALTCHA solver (altcha.go).
+// package has the request builders, the ALTCHA solver (altcha.go), the
+// handshake (handshake.go), the parser (web.go) and the Engine, which
+// keeps its token fresh in the background (engine.go).
 package mojeek
 
 import (
@@ -52,8 +54,11 @@ func BuildRequest(q engine.Query) (*netx.Request, error) {
 	}
 	pairs := []string{"q", q.Text, "safe", safe}
 	if page > 1 {
-		// Never on page 1: SearXNG notes that it triggers rate limiting.
-		pairs = append(pairs, "s", strconv.Itoa(10*(page-1)))
+		// s is the 1-based number of the first result: the page links
+		// of testdata/mojeek/web_results.plain.html ask for s=11, 21 and
+		// so on. Never on page 1: SearXNG notes that it triggers rate
+		// limiting.
+		pairs = append(pairs, "s", strconv.Itoa(10*(page-1)+1))
 	}
 	// lb and arc take the values of the /preferences page's options.
 	// Confirm them against its fixture; arc is sent only for a region.

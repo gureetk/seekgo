@@ -23,6 +23,14 @@ type Engine interface {
 	Search(ctx context.Context, c netx.Client, q Query) ([]Result, error)
 }
 
+// Warmer is an engine that prepares in the background before it can
+// search, such as one that needs a token from a handshake. The server
+// calls Warm once with the engine's client when it starts serving, and the
+// returned function when it stops.
+type Warmer interface {
+	Warm(c netx.Client) (stop func())
+}
+
 // Info describes an engine.
 type Info struct {
 	// ID is the engine's config name, such as "bing".

@@ -48,7 +48,7 @@ From seekgo-fixtures-checked.tar.gz:
 - `mojeek/verify.plain.txt`: the answer to a solved challenge. HTTP 200, plain.
 - `mojeek/web_none-failed.plain.html`: web, the no-results query. HTTP 403, plain. Blocked.
 - `mojeek/web_page2-failed.plain.html`: web, rust programming, page 2. HTTP 403, plain. Blocked.
-- `mojeek/web_results.plain.html`: web, rust programming, page 1. HTTP 200, plain.
+- `mojeek/web_results.plain.html`: web, rust programming, page 1. HTTP 200, plain. Its page links ask for `s=11`, `s=21` and so on.
 
 From seekgo-blockpages-checked.tar.gz:
 
@@ -57,10 +57,14 @@ From seekgo-blockpages-checked.tar.gz:
 
 ## Hand-made fixtures
 
-Not captured from anything. They are written by hand from the formats that
-Wikimedia documents, for the Wikipedia infobox (M11). The article is
-invented, so that no real page text is copied. The final test pass checks
-them against live answers and corrects them where they differ.
+Not captured from anything. The final test pass checks them against live
+answers and replaces or corrects them where they differ.
+
+- `mojeek/web_none_synthetic.html`: a stand-in for Mojeek's no-results page (M8), which no capture has. It is the frame of `mojeek/web_results.plain.html`, cut down, with an empty `ul.results-standard`, the list that SearXNG's Mojeek engine reads results from.
+
+The Wikipedia ones are written from the formats that Wikimedia documents,
+for the Wikipedia infobox (M11). The article is invented, so that no real
+page text is copied.
 
 - `wikipedia/opensearch_synthetic.json`: the opensearch action (`/w/api.php?action=opensearch&search=<topic>&limit=1&namespace=0&format=json`): `[query, [titles], [descriptions], [urls]]`, here with one match.
 - `wikipedia/summary_synthetic.json`: the REST page summary (`/api/rest_v1/page/summary/<title>`) of a standard article, with a thumbnail.

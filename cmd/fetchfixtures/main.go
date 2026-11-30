@@ -116,7 +116,11 @@ var (
 	bingImages = markers{results: []string{`class="iusc"`}, block: []string{"captcha"}}
 	ddgWeb     = markers{results: []string{"web-result"}, block: []string{"challenge-form", "anomaly-modal"}}
 	braveWeb   = markers{results: []string{"results:[{"}, empty: []string{"noResults:!0", "noResults:true"}, block: []string{"captcha"}}
-	mojeekWeb  = markers{results: []string{"results-standard"}, block: []string{"altcha", "captcha"}}
+	// Mojeek's results are ul.results-standard items with an a.ob link;
+	// the list without any is the no-results page. Its 403 page and its
+	// challenge are the blocks.
+	mojeekWeb = markers{results: []string{`class="ob"`}, empty: []string{`class="results-standard"`},
+		block: []string{"sending automated queries", "<altcha-widget", `"/captcha/`}}
 )
 
 var targets = []target{

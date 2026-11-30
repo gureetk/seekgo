@@ -136,6 +136,29 @@ func TestDuckDuckGoMarkersOnFixtures(t *testing.T) {
 	}
 }
 
+// The Mojeek markers give the right first look at the real pages and at
+// the hand-made no-results page.
+func TestMojeekMarkersOnFixtures(t *testing.T) {
+	for _, tc := range []struct {
+		file   string
+		status int
+		want   string
+	}{
+		{"web_results.plain.html", 200, "results"},
+		{"web_none_synthetic.html", 200, "no results"},
+		{"web_none-failed.plain.html", 200, "challenge"}, // the 403 page's text, whatever the status
+		{"web_page2-failed.plain.html", 403, "blocked"},
+	} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "testdata", "mojeek", tc.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := verdict(&netx.Response{StatusCode: tc.status, Body: b}, mojeekWeb); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.file, got, tc.want)
+		}
+	}
+}
+
 // fakeClient answers every request with the same page.
 type fakeClient struct {
 	body    string
