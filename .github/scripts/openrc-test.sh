@@ -43,7 +43,18 @@ rc-service seekgo start
 healthy
 rc-service seekgo status
 test "$(ps -o user,comm | awk '$2 == "seekgo" { print $1 }')" = seekgo
-tr '\0' '\n' <"/proc/$(pidof seekgo)/environ" | grep -qx "SEEKGO_OUTBOUND_PROXY=$SEEKGO_OUTBOUND_PROXY"
+# The service has the proxy: Mojeek's handshake at start failed there. (The
+# container cannot read the environment of the seekgo user's process.)
+i=0
+until grep 'msg="engine handshake failed" engine=mojeek' /var/log/seekgo/seekgo.log | grep -q '127.0.0.1:9'; do
+	i=$((i + 1))
+	if [ "$i" -ge 10 ]; then
+		echo "no failed handshake at the closed proxy in the log" >&2
+		cat /var/log/seekgo/seekgo.log >&2
+		exit 1
+	fi
+	sleep 1
+done
 /usr/local/bin/seekgo -config /etc/seekgo/config.toml -healthcheck
 
 pid1=$(pidof seekgo)
