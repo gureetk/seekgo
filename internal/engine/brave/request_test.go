@@ -11,22 +11,16 @@ import (
 	"github.com/gureetk/seekgo/internal/engine/internal/browser"
 )
 
-func TestWebRequest(t *testing.T) {
-	for page, want := range map[int]string{
-		1: "https://search.brave.com/search?q=rust+programming&source=web",
-		2: "https://search.brave.com/search?q=rust+programming&source=web&offset=1",
-		9: "https://search.brave.com/search?q=rust+programming&source=web&offset=8",
+// Brave web is not in this version: the engine builds no web request.
+func TestNoWebRequest(t *testing.T) {
+	for _, q := range []engine.Query{
+		{Text: "rust programming"},
+		{Text: "rust programming", Category: engine.Web, Page: 2},
+		{Text: "rust programming", Category: "news"},
 	} {
-		r, err := BuildRequest(engine.Query{Text: "rust programming", Page: page})
-		if err != nil {
-			t.Fatal(err)
+		if r, err := BuildRequest(q); !errors.Is(err, engine.ErrSkip) || r != nil {
+			t.Errorf("%+v: %v, %v", q, r, err)
 		}
-		if r.URL != want || r.Method != "" {
-			t.Errorf("page %d:\n got %s %s\nwant %s", page, r.Method, r.URL, want)
-		}
-	}
-	if _, err := BuildRequest(engine.Query{Text: "x", Page: 10}); !errors.Is(err, engine.ErrSkip) {
-		t.Errorf("page 10: %v", err)
 	}
 	if Mode != "plain" || HTTP3 {
 		t.Error("Brave uses the plain client without HTTP/3")
@@ -77,7 +71,6 @@ func TestCookies(t *testing.T) {
 func TestRequestHeaders(t *testing.T) {
 	for _, q := range []engine.Query{
 		{Text: "red fox", Category: engine.Images, Language: "fr", Region: "FR", SafeSearch: engine.SafeStrict},
-		{Text: "rust", Language: "fr", Region: "FR", SafeSearch: engine.SafeStrict},
 	} {
 		r, err := BuildRequest(q)
 		if err != nil {

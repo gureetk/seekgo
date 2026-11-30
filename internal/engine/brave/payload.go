@@ -3,13 +3,14 @@
 package brave
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"math"
 	"strconv"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/gureetk/seekgo/internal/engine/internal/browser"
 )
 
 // Brave's result page is HTML, but the results sit in the SvelteKit payload
@@ -45,7 +46,7 @@ const (
 // payloadMarker starts the payload. Its last byte is the array's bracket.
 var payloadMarker = []byte("data: [")
 
-// ErrNoPayload means the page has no `data: [` payload.
+// ErrNoPayload means no script of the page has a `data: [` payload.
 var ErrNoPayload = errors.New("brave: no data payload in the page")
 
 // PayloadError is a payload that could not be read.
@@ -63,12 +64,17 @@ func (e *PayloadError) Error() string {
 // Payload finds the SvelteKit data array in page and returns its elements.
 // Values are map[string]any, []any, string, float64, bool and nil, which
 // stands for both null and undefined.
+//
+// The array is looked for in the page's script elements only, and in the
+// script that holds it at the marker's first place: the page repeats the
+// search text in its title, in the search box and in the data itself, so
+// the marker's text can stand in all of those (see browser.ScriptFrom).
 func Payload(page []byte) ([]any, error) {
-	i := bytes.Index(page, payloadMarker)
-	if i < 0 {
+	src, ok := browser.ScriptFrom(page, payloadMarker)
+	if !ok {
 		return nil, ErrNoPayload
 	}
-	src := page[i+len(payloadMarker)-1:]
+	src = src[len(payloadMarker)-1:]
 	if len(src) > MaxPayloadSize {
 		src = src[:MaxPayloadSize]
 	}
