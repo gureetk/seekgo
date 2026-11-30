@@ -15,6 +15,7 @@ import (
 	"github.com/gureetk/seekgo/internal/engine"
 	"github.com/gureetk/seekgo/internal/imgproxy"
 	ibox "github.com/gureetk/seekgo/internal/infobox"
+	"github.com/gureetk/seekgo/internal/limit"
 )
 
 // Limits from the plan's Security section.
@@ -160,6 +161,13 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	// format is json or the page; any other value is ignored.
 	asJSON = r.Form.Get("format") == "json"
+	// The limit comes before the key is compared and before any engine
+	// is asked.
+	if ok, after := s.allowSearch(r); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(after))
+		fail(http.StatusTooManyRequests, s.msg("errors.too_many", after))
+		return
+	}
 	if asJSON {
 		if !s.cfg.API.Enabled {
 			fail(http.StatusForbidden, s.msg("errors.api_disabled"))
@@ -199,6 +207,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 
 	res, err := s.webSearch(r.Context(), q, opts)
 	if err != nil {
+		if errors.As(err, new(errBusy)) {
+			s.busy(w, fail)
+			return
+		}
 		var none *errNoAnswer
 		if errors.As(err, &none) {
 			s.log.Warn("search failed", "err", err)
@@ -223,6 +235,13 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	v := buildResultsView(text, q.PageNumber(), res)
 	v.Notice = s.notice(res.Unresponsive)
 	s.render(w, "results.html", v)
+}
+
+// busy answers a search that found no free place under
+// limits.concurrent: 503 with Retry-After.
+func (s *Server) busy(w http.ResponseWriter, fail func(int, string)) {
+	w.Header().Set("Retry-After", strconv.Itoa(limit.RetryAfter(s.limits.slotWait)))
+	fail(http.StatusServiceUnavailable, s.msg("errors.busy"))
 }
 
 // imagesSummary is the line above the image grid, such as "35 images

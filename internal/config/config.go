@@ -50,6 +50,7 @@ type Config struct {
 	API      APIConfig               `toml:"api"`
 	Health   HealthConfig            `toml:"health"`
 	Infobox  InfoboxConfig           `toml:"infobox"`
+	Limits   LimitsConfig            `toml:"limits"`
 }
 
 // ServerConfig is the [server] section.
@@ -131,6 +132,26 @@ type APIConfig struct {
 // MinSecretLen is the shortest server.secret and api.key, in characters.
 const MinSecretLen = 16
 
+// LimitsConfig is the [limits] section: how much one visitor may ask. A
+// visitor is an address: the TCP peer, or the client a trusted proxy
+// names. "off" switches a rate off, and 0 the concurrency cap.
+type LimitsConfig struct {
+	// Search is the token bucket for /search of each address, such as
+	// "30/m", and SearchBurst how many it holds.
+	Search      string `toml:"search"`
+	SearchBurst int    `toml:"search_burst"`
+	// Images is the bucket for /img of each address. One first page of
+	// pictures can hold about 230.
+	Images      string `toml:"images"`
+	ImagesBurst int    `toml:"images_burst"`
+	// Concurrent is how many searches may ask engines at the same time.
+	// A search answered from the cache does not count.
+	Concurrent int `toml:"concurrent"`
+}
+
+// RateOff reports whether a [limits] rate switches its limit off.
+func RateOff(s string) bool { return s == "off" || s == "0" }
+
 // HealthConfig is the [health] section: when each kind of failure
 // suspends an engine, and for how long. Each is a table such as
 // [health.captcha] with after, first and cap.
@@ -194,6 +215,7 @@ type fileConfig struct {
 	API      APIConfig             `toml:"api"`
 	Health   HealthConfig          `toml:"health"`
 	Infobox  InfoboxConfig         `toml:"infobox"`
+	Limits   LimitsConfig          `toml:"limits"`
 }
 
 // Defaults returns the built-in configuration, which matches the plan's
@@ -227,6 +249,13 @@ func Defaults() *Config {
 		},
 		Imgproxy: ImgproxyConfig{
 			CacheDir: "/var/cache/seekgo",
+		},
+		Limits: LimitsConfig{
+			Search:      "30/m",
+			SearchBurst: 10,
+			Images:      "600/m",
+			ImagesBurst: 300,
+			Concurrent:  8,
 		},
 		Health: HealthConfig{
 			Captcha:     HealthRule{After: 1, First: Duration(30 * time.Minute), Cap: Duration(24 * time.Hour)},
@@ -307,6 +336,7 @@ func parse(data []byte, base *Config) (*Config, error) {
 		API:      base.API,
 		Health:   base.Health,
 		Infobox:  base.Infobox,
+		Limits:   base.Limits,
 	}
 	md, err := toml.Decode(string(data), &fc)
 	if err != nil {
@@ -328,6 +358,7 @@ func parse(data []byte, base *Config) (*Config, error) {
 		API:      fc.API,
 		Health:   fc.Health,
 		Infobox:  fc.Infobox,
+		Limits:   fc.Limits,
 		Engines:  make(map[string]EngineConfig, len(base.Engines)),
 	}
 	for name, e := range base.Engines {
@@ -514,6 +545,27 @@ func (c *Config) Validate() error {
 	}
 	if utf8.RuneCountInString(c.Infobox.WikipediaContact) > MaxContactLen {
 		add("infobox.wikipedia_contact: longer than %d characters", MaxContactLen)
+	}
+
+	for _, l := range []struct {
+		name, rate string
+		burst      int
+	}{
+		{"search", c.Limits.Search, c.Limits.SearchBurst},
+		{"images", c.Limits.Images, c.Limits.ImagesBurst},
+	} {
+		if RateOff(l.rate) {
+			continue
+		}
+		if _, _, err := ParseRate(l.rate); err != nil {
+			add("limits.%s %q: %v, or \"off\"", l.name, l.rate, err)
+		}
+		if l.burst < 1 {
+			add("limits.%s_burst %d: want at least 1", l.name, l.burst)
+		}
+	}
+	if c.Limits.Concurrent < 0 {
+		add("limits.concurrent %d: want 0 (off) or more", c.Limits.Concurrent)
 	}
 
 	for _, r := range c.Health.rules() {

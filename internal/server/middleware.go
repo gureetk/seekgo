@@ -3,9 +3,7 @@
 package server
 
 import (
-	"net"
 	"net/http"
-	"net/netip"
 	"runtime/debug"
 	"time"
 )
@@ -83,22 +81,5 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // fromTrustedProxy reports whether the TCP peer is in server.trusted_proxies.
 func (s *Server) fromTrustedProxy(r *http.Request) bool {
-	if len(s.trusted) == 0 {
-		return false
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	ip, err := netip.ParseAddr(host)
-	if err != nil {
-		return false
-	}
-	ip = ip.Unmap()
-	for _, p := range s.trusted {
-		if p.Contains(ip) {
-			return true
-		}
-	}
-	return false
+	return s.trustedAddr(peerAddr(r))
 }

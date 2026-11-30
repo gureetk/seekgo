@@ -94,6 +94,10 @@ func (s *Server) searchJSON(w http.ResponseWriter, r *http.Request, q engine.Que
 	wait := s.startInfobox(r.Context(), q)
 	run, err := s.runSearch(r.Context(), q, opts)
 	if err != nil {
+		if errors.As(err, new(errBusy)) {
+			s.busy(w, func(code int, msg string) { s.jsonError(w, code, msg) })
+			return
+		}
 		var none *errNoAnswer
 		if errors.As(err, &none) {
 			s.log.Warn("search failed", "err", err)
