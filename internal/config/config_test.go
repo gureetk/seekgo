@@ -260,6 +260,33 @@ func TestTrustedProxyPrefixes(t *testing.T) {
 			t.Errorf("prefix %d = %s, want %s", i, p, want[i])
 		}
 	}
+
+	// A prefix written as IPv4 inside IPv6 is the IPv4 prefix: kept as
+	// written it would hold none of the addresses the server compares.
+	// FuzzTrustedProxies found this.
+	for in, want := range map[string]string{
+		"::ffff:10.0.0.0/104": "10.0.0.0/8", "::ffff:10.1.2.3/128": "10.1.2.3/32",
+		"::ffff:192.168.1.7/112": "192.168.0.0/16", "::ffff:0:0/96": "0.0.0.0/0",
+		"fd00::/8": "fd00::/8", "fe80::1%eth0": "fe80::1/128",
+	} {
+		c.Server.TrustedProxies = []string{in}
+		got, err := c.TrustedProxyPrefixes()
+		if err != nil || len(got) != 1 || got[0].String() != want {
+			t.Errorf("%s: %v, %v; want %s", in, got, err, want)
+		}
+		if err := c.Validate(); err != nil {
+			t.Errorf("%s: %v", in, err)
+		}
+	}
+	for _, in := range []string{"::ffff:0.0.0.0/95", "::ffff:10.0.0.0/8", "::ffff:10.0.0.0/0", "fe80::1%eth0/64", "10.0.0.1/33", "[::1]", "127.0.0.1:80"} {
+		c.Server.TrustedProxies = []string{in}
+		if got, err := c.TrustedProxyPrefixes(); err == nil {
+			t.Errorf("%s: no error, %v", in, got)
+		}
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "trusted_proxies") {
+			t.Errorf("%s: Validate says %v", in, err)
+		}
+	}
 }
 
 func TestParseRate(t *testing.T) {

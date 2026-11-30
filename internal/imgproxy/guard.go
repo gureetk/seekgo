@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"golang.org/x/net/idna"
 )
@@ -117,9 +118,20 @@ func asciiHost(host string) (string, error) {
 		}
 		return a.String(), nil
 	}
+	// A name that is not UTF-8 has no ASCII form: idna would write its
+	// broken bytes as U+FFFD and return a name that it refuses itself
+	// (FuzzSignedAddress found "t\xd0.t", which came out as xn--t-q10i.t).
+	if !utf8.ValidString(host) {
+		return "", fmt.Errorf("%w: host name is not UTF-8", ErrBlocked)
+	}
 	ascii, err := idna.Lookup.ToASCII(host)
 	if err != nil {
 		return "", fmt.Errorf("%w: host name: %v", ErrBlocked, err)
+	}
+	// The ASCII form must read as itself. If it does not, the name has
+	// two spellings after all, and the dialer would refuse the second.
+	if again, err := idna.Lookup.ToASCII(ascii); err != nil || again != ascii {
+		return "", fmt.Errorf("%w: host name has no stable ASCII form", ErrBlocked)
 	}
 	ascii = strings.ToLower(strings.TrimSuffix(ascii, "."))
 	for i := 0; i < len(ascii); i++ {
