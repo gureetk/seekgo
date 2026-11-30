@@ -2,9 +2,8 @@
 
 // Package mojeek is the Mojeek engine: web results, up to 10 pages. It
 // uses the plain client. Searching needs a token from a proof-of-work
-// handshake (an ALTCHA challenge), sent as the TokenCookie cookie. The
-// solver and the background handshake come in M6; this package has the
-// request builders.
+// handshake (an ALTCHA challenge), sent as the TokenCookie cookie. This
+// package has the request builders and the ALTCHA solver (altcha.go).
 package mojeek
 
 import (
