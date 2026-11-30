@@ -37,9 +37,14 @@ func FuzzScrub(f *testing.F) {
 		`<div data-x="eyJtYXJrZXQiOiJlbi1VUyIsImNpdHkiOiJTcHJpbmdmaWVsZCIsImlwIjoiOC44LjQuNCJ9">block</div>`,
 		`Set-Cookie: MUID=0123456789ABCDEF0123456789ABCDEF; SRCHHPGUSR=SRCHLANG=en&IG=0123456789ABCDEF0123456789ABCDEF`,
 		`<span class="js-geo">Springfield</span> ef_loc="US" lat=45.5231&long=-122.6765 %7B%22ip%22%3A%228.8.4.4%22%7D`,
-		// The host's forms glued to more digits are other numbers, and
-		// stay; as tokens of their own they go.
+		// The host's /64 goes wherever its text stands: after "ip:" and
+		// glued to a letter or a digit. The first of these is the input
+		// that the first run of this target found.
 		`00002a02:1234:5678:9abc`, `00002a02:1234:5678:9abc:1`, `x2A02:1234:5678:9ABC:0:0:0:1 [2a02:1234:5678:9abc::]:443`,
+		`ip:2a02:1234:5678:9abc::42 f2a02:1234:5678:9abc 2a02:1234:5678:9abcd "p":"2A02:1234:5678:9aBc"`,
+		`1:2:3:2a02:1234:5678:9abc 2a02:1234:5678:2a02:1234:5678:9abc:1 2a02:1234:5678:9abc2a02:1234:5678:9abc`,
+		// The dashed IPv4 forms glued to more digits are other numbers,
+		// and stay; as tokens of their own they go.
 		`193-184-216-34 93-184-216-99.dyn.example 93.184.216.345 193.184.216.34 93.184.216.34. 93.184.216.34.5`,
 	} {
 		f.Add([]byte(s))
@@ -68,17 +73,21 @@ func FuzzScrub(f *testing.F) {
 		if strings.Contains(text, "0123456789ABCDEF0123456789ABCDEF") {
 			t.Fatal("the scrubbed page still holds the cookie's value")
 		}
-		// The host's addresses and their other spellings, where they
-		// stand as tokens of their own: glued to more digits they are
-		// other numbers, which the scrubber leaves alone by its rules.
+		// The text of the host's IPv6 /64 is gone wherever it stood, in
+		// either case and whatever it was glued to.
 		lower := strings.ToLower(text)
+		if i := strings.Index(lower, "2a02:1234:5678:9abc"); i >= 0 {
+			t.Fatalf("the scrubbed page still holds the host's /64 at %d", i)
+		}
+		// The host's IPv4 address and its dashed spellings are gone where
+		// they stand as tokens of their own: glued to more digits they
+		// are other numbers, which the scrubber leaves alone by its rules.
 		for i := 0; i < len(lower); i++ {
 			rest, before := lower[i:], byte(' ')
 			if i > 0 {
 				before = lower[i-1]
 			}
 			digit := func(c byte) bool { return c >= '0' && c <= '9' }
-			hexOrColon := func(c byte) bool { return digit(c) || c >= 'a' && c <= 'f' || c == ':' }
 			switch {
 			case strings.HasPrefix(rest, "93.184.216.34") && !digit(before) && before != '.':
 				after := rest[len("93.184.216.34"):]
@@ -87,8 +96,6 @@ func FuzzScrub(f *testing.F) {
 				}
 			case strings.HasPrefix(rest, "93-184-216-") && !digit(before):
 				t.Fatalf("the scrubbed page still holds the host's /24 in dashed form at %d", i)
-			case strings.HasPrefix(rest, "2a02:1234:5678:9abc:") && !hexOrColon(before):
-				t.Fatalf("the scrubbed page still holds the host's /64 at %d", i)
 			}
 		}
 	})

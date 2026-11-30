@@ -407,10 +407,10 @@ page it came from.
 Every thumbnail loads through `/img`, from an address Seekgo signed: the
 page names no image host, so your browser never contacts one. The proxy
 fetches at most 8 images at a time and 6 from one host, which is what a
-browser allows itself; Brave's thumbnails all come from one host. Bing
-gets the safe-search level as `adlt`, as its web search does, and Brave
-gets it in its `safesearch` cookie. The level is `moderate` until the
-preferences page arrives.
+browser allows itself; Brave's thumbnails all come from one host. It
+takes no picture over 2 MB. Bing gets the safe-search level as `adlt`,
+as its web search does, and Brave gets it in its `safesearch` cookie.
+The level is `moderate` until the preferences page arrives.
 
 A first page can hold about 230 pictures. `search.images_max` (default
 `0`, no limit) is the most one images page shows: above 0, the page
@@ -612,7 +612,7 @@ your host.
 | One cached page of web results (23 results) | 11 KB |
 | One cached page of image results (234 pictures) | 153 KB |
 | After 500 more image searches | 63 MB, with a peak of 101 MB: the cache stops at 32 MB, 214 pages |
-| The image proxy with 8 pictures of 5 MB in flight, its limits | about 100 MB more while they last |
+| The image proxy with 8 pictures of 2 MB in flight, its limits | 35 to 45 MB more while they last |
 
 The search cache is what grows with use, and `search.cache_mb` bounds
 it. With `cache_mb = 0`, 500 cached pages of image results took 78 MB of
