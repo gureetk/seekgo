@@ -34,6 +34,12 @@ read_more = "Read more →"
 source = "source: %s"
 unresponsive = "No answer from %s."
 engine_status = "engine status"
+images_label = "Images"
+images_count = "%d images"
+images_count_one = "1 image"
+images_engines = "from %d engines"
+images_engines_one = "from 1 engine"
+images_proxied = "loaded through this server"
 
 [infobox]
 calculator = "Calculator"

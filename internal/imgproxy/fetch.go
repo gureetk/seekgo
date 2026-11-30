@@ -26,7 +26,11 @@ const (
 	MaxBodyBytes  = 5 << 20          // after any transfer decoding
 	MaxRedirects  = 3
 	MaxConcurrent = 8 // fetches at a time
-	MaxPerHost    = 2 // fetches at a time to one host name
+	// MaxPerHost is fetches at a time to one host name: 6, what a
+	// browser allows itself. One images page asks for 35 thumbnails or
+	// more, Brave's all from one host, and at 2 they took 3.6 s
+	// (TestOneHostImagePage).
+	MaxPerHost = 6
 	// QueueTimeout bounds the wait for a free fetch slot.
 	QueueTimeout = 10 * time.Second
 )

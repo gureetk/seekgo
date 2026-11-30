@@ -38,7 +38,10 @@ type jsonResult struct {
 	Positions []int    `json:"positions"`
 	Score     float64  `json:"score"`
 	// Category is SearXNG's name: general for web, or images.
-	Category     string `json:"category"`
+	Category string `json:"category"`
+	// ImgSrc and ThumbnailSrc are an image result's full image and
+	// thumbnail, at their original addresses, as in SearXNG. The page
+	// shows thumbnails through the image proxy instead.
 	ImgSrc       string `json:"img_src,omitempty"`
 	ThumbnailSrc string `json:"thumbnail_src,omitempty"`
 }
@@ -124,6 +127,14 @@ func (s *Server) searchJSON(w http.ResponseWriter, r *http.Request, q engine.Que
 		}
 		for i, h := range rr.Hits {
 			jr.Positions[i] = h.Position
+		}
+		if q.IsImages() {
+			img, ok1 := safeURL(rr.ImageURL)
+			thumb, ok2 := safeURL(rr.ThumbnailURL)
+			if !ok1 || !ok2 {
+				continue
+			}
+			jr.ImgSrc, jr.ThumbnailSrc = img.String(), thumb.String()
 		}
 		if len(jr.Engines) > 0 {
 			jr.Engine = jr.Engines[0]

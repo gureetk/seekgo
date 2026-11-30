@@ -286,7 +286,9 @@ func (s *Server) runSearch(ctx context.Context, q engine.Query) (*searchRun, err
 	return run, nil
 }
 
-// liveSearch is the /search web search for the results page.
+// liveSearch is the /search search for the results and images pages. An
+// image result's thumbnail is signed for the image proxy here; one the
+// proxy would not fetch is left without, and the page drops it.
 func (s *Server) liveSearch(ctx context.Context, q engine.Query) (webPage, error) {
 	wait := s.startInfobox(ctx, q)
 	run, err := s.runSearch(ctx, q)
@@ -300,9 +302,20 @@ func (s *Server) liveSearch(ctx context.Context, q engine.Query) (webPage, error
 	if run.everyEngineFailed() {
 		return webPage{}, &errNoAnswer{names: page.Unresponsive}
 	}
+	engines := map[string]bool{}
 	for _, r := range run.res.Results {
-		page.Results = append(page.Results, webResult{URL: r.URL, Title: r.Title, Content: r.Snippet})
+		wr := webResult{URL: r.URL, Title: r.Title, Content: r.Snippet}
+		if q.IsImages() {
+			if signed, err := s.img.Sign(r.ThumbnailURL); err == nil {
+				wr.Thumbnail = signed
+			}
+		}
+		page.Results = append(page.Results, wr)
+		for _, id := range r.Engines() {
+			engines[id] = true
+		}
 	}
+	page.Engines = len(engines)
 	if len(page.Results) > 0 {
 		page.Last = lastPage(run.engines, q)
 	}

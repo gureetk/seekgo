@@ -116,3 +116,72 @@ func TestMergeEmpty(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// imageRun builds a run of image results, one per [page, image] pair.
+func imageRun(id string, pairs ...[2]string) Run {
+	r := Run{Engine: id, Outcome: engine.OK}
+	for i, p := range pairs {
+		r.Results = append(r.Results, engine.Result{
+			URL: p[0], SourceURL: p[0], ImageURL: p[1], ThumbnailURL: p[1] + "?thumb",
+			Title: fmt.Sprintf("%s %d", id, i+1),
+		})
+	}
+	return r
+}
+
+// Image results are deduped on the image's address: three pictures on one
+// page stay three results, and one picture that two engines found is one,
+// even when they name different pages for it.
+func TestMergeDedupesImagesOnTheImage(t *testing.T) {
+	page := "https://zoo.example/red-panda"
+	runs := []Run{
+		imageRun("bing",
+			[2]string{page, "https://cdn.zoo.example/a.jpg"},
+			[2]string{page, "https://cdn.zoo.example/b.jpg"},
+			[2]string{page, "https://cdn.zoo.example/c.jpg"},
+			[2]string{"https://blog.example/post", "https://img.example/shared.jpg"}),
+		imageRun("brave",
+			[2]string{"https://other.example/copy", "https://img.example/shared.jpg?utm_source=x"},
+			[2]string{page, "https://cdn.zoo.example/d.jpg"}),
+		// A result without a usable image address is dropped.
+		imageRun("mojeek", [2]string{page, "javascript:alert(1)"}),
+	}
+	got := Merge(runs, Ranking{Order: []string{"brave", "bing"}})
+	if len(got) != 5 {
+		t.Fatalf("got %d results, want 5: %+v", len(got), got)
+	}
+	byImage := map[string]engine.Result{}
+	for _, r := range got {
+		byImage[r.ImageURL] = r
+	}
+	for _, img := range []string{"a", "b", "c", "d"} {
+		r, ok := byImage["https://cdn.zoo.example/"+img+".jpg"]
+		if !ok || r.URL != page {
+			t.Errorf("image %s: %+v", img, r)
+		}
+	}
+	var shared engine.Result
+	for _, r := range got {
+		if strings.HasPrefix(r.ImageURL, "https://img.example/shared.jpg") {
+			shared = r
+		}
+	}
+	if e := shared.Engines(); len(e) != 2 {
+		t.Errorf("the shared image: engines %v, want both", e)
+	}
+	// Brave leads it (position 1 against Bing's 4), so its page, image
+	// and thumbnail are the ones shown, as they were given.
+	if shared.URL != "https://other.example/copy" || shared.ImageURL != "https://img.example/shared.jpg?utm_source=x" ||
+		shared.ThumbnailURL != shared.ImageURL+"?thumb" {
+		t.Errorf("the shared image: %+v", shared)
+	}
+
+	// A web result and an image result with one address are not merged.
+	mixed := Merge([]Run{
+		runOf("bing", "https://cdn.zoo.example/a.jpg"),
+		imageRun("brave", [2]string{page, "https://cdn.zoo.example/a.jpg"}),
+	}, Ranking{})
+	if len(mixed) != 2 {
+		t.Errorf("web and image result with one address: %d results", len(mixed))
+	}
+}

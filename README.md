@@ -5,9 +5,10 @@ several search engines, merges the results and shows them without
 JavaScript, trackers or third-party requests. It is one static binary with
 its templates embedded.
 
-Status: early development. The server, config, service files and the
-home and results pages are in place. Until the engines arrive in a later
-milestone, `/search` shows the same built-in sample results for any query.
+Status: early development. Web search asks Bing, DuckDuckGo and Mojeek,
+and image search asks Bing and Brave, with thumbnails loaded through
+Seekgo's own image proxy. Preferences, the API key and the per-visitor
+rate limits come in later milestones.
 
 ## Test builds
 
@@ -101,8 +102,8 @@ seekgo -healthcheck             # exit 0 if the running server answers /healthz
 seekgo -version
 ```
 
-Pages: `/` (home), `/search?q=…` (results from the enabled engines; Bing
-is the only engine built so far), `/healthz` (returns `ok`), `/opensearch.xml` (lets a
+Pages: `/` (home), `/search?q=…` (web results from the enabled engines;
+add `&categories=images` for images), `/healthz` (returns `ok`), `/opensearch.xml` (lets a
 browser add Seekgo as a search engine), `/img` (the image proxy: it serves
 only thumbnail URLs that Seekgo signed with `server.secret`, and refuses
 private, loopback and link-local addresses and ports other than 80 and 443).
@@ -205,6 +206,23 @@ Search text is not logged unless `server.log_queries = true`; engine
 errors are logged with it cut out. Note that a reverse proxy in front of Seekgo
 logs GET query strings by default.
 
+## Image search
+
+The Images tab, or `/search?q=…&categories=images`, shows a grid of
+thumbnails from Bing (35 a page, up to page 10) and Brave (one page, up
+to 200 images). Results are merged as web results are, but deduped on the
+image's own address, so several pictures from one page stay apart and a
+picture both engines found shows once. A click on a picture opens the
+page it came from.
+
+Every thumbnail loads through `/img`, from an address Seekgo signed: the
+page names no image host, so your browser never contacts one. The proxy
+fetches at most 8 images at a time and 6 from one host, which is what a
+browser allows itself; Brave's thumbnails all come from one host. Bing
+gets the safe-search level as `adlt`, as its web search does, and Brave
+gets it in its `safesearch` cookie. The level is `moderate` until the
+preferences page arrives.
+
 ## Infoboxes
 
 A search for the first page of web results can show one box beside the
@@ -274,9 +292,11 @@ which name the box's kind: `calculator`, `units` or `wikipedia`.
 With `[api] enabled = true` in the config (or `SEEKGO_API_ENABLED=true`),
 `/search?q=…&format=json` answers in JSON shaped like SearXNG's:
 `query`, `number_of_results`, `results` (each with `url`, `title`,
-`content`, `engine`, `engines`, `positions`, `score` and `category`),
+`content`, `engine`, `engines`, `positions`, `score` and `category`, and
+for images `img_src` and `thumbnail_src` at their original addresses),
 `infoboxes`, `suggestions`, and `unresponsive_engines` as
-`[engine, reason]` pairs. `pageno` picks the page. With the API off,
+`[engine, reason]` pairs. `pageno` picks the page and
+`categories=images` asks for images. With the API off,
 `format=json` answers 403, as SearXNG does. A search in which every
 engine failed is still a 200, with the engines in `unresponsive_engines`.
 

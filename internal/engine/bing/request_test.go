@@ -4,6 +4,7 @@ package bing
 
 import (
 	"errors"
+	"net/url"
 	"testing"
 
 	"github.com/gureetk/seekgo/internal/engine"
@@ -80,6 +81,26 @@ func TestImagesRequest(t *testing.T) {
 		}
 		if r.URL != tc.want {
 			t.Errorf("page %d, safe %d:\n got %s\nwant %s", tc.page, tc.safe, r.URL, tc.want)
+		}
+	}
+}
+
+// Bing images takes adlt as Bing web does, at every safe-search level.
+func TestImagesSafeSearchMatchesWeb(t *testing.T) {
+	for level, want := range map[int]string{engine.SafeOff: "off", engine.SafeModerate: "moderate", engine.SafeStrict: "strict", -1: "moderate", 3: "moderate"} {
+		web, err1 := BuildRequest(engine.Query{Text: "x", SafeSearch: level})
+		img, err2 := BuildRequest(engine.Query{Text: "x", Category: engine.Images, SafeSearch: level})
+		if err1 != nil || err2 != nil {
+			t.Fatal(err1, err2)
+		}
+		for name, r := range map[string]string{"web": web.URL, "images": img.URL} {
+			u, err := url.Parse(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := u.Query()["adlt"]; len(got) != 1 || got[0] != want {
+				t.Errorf("level %d, %s: adlt %v, want %q", level, name, got, want)
+			}
 		}
 	}
 }
