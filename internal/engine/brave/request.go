@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package brave is the Brave Search engine, for images (no paging, M10).
+// Package brave is the Brave Search engine, for images (page 1 only).
 //
 // Brave web is not in this version. Since 2026-11-11 Brave encrypts every
 // web result link: a page fetched by a program holds only /go/v1/<token>

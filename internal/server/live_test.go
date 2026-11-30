@@ -333,9 +333,9 @@ func TestBuildEngines(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer es.close()
-	// The config names four engines; this build has Bing, DuckDuckGo and
-	// Mojeek, and Brave is left out without an error.
-	want := []string{"bing", "duckduckgo", "mojeek"}
+	// The config names four engines, and this build has all four, in
+	// search.order.
+	want := []string{"brave", "bing", "duckduckgo", "mojeek"}
 	if !reflect.DeepEqual(es.order, want) || !reflect.DeepEqual(es.registry.IDs(), want) {
 		t.Errorf("order %v, registry %v", es.order, es.registry.IDs())
 	}
@@ -352,7 +352,7 @@ func TestBuildEngines(t *testing.T) {
 
 	cfg.Engines["bing"] = config.EngineConfig{Enabled: false, Weight: 1}
 	es2, err := buildEngines(cfg)
-	if err != nil || !reflect.DeepEqual(es2.order, []string{"duckduckgo", "mojeek"}) {
+	if err != nil || !reflect.DeepEqual(es2.order, []string{"brave", "duckduckgo", "mojeek"}) {
 		t.Errorf("bing disabled: %v, %v", es2.order, err)
 	}
 	es2.close()
@@ -360,8 +360,15 @@ func TestBuildEngines(t *testing.T) {
 	cfg.Engines["duckduckgo"] = config.EngineConfig{Enabled: false, Weight: 0.5}
 	cfg.Engines["mojeek"] = config.EngineConfig{Enabled: false, Weight: 1}
 	es3, err := buildEngines(cfg)
-	if err != nil || len(es3.order) != 0 {
+	if err != nil || !reflect.DeepEqual(es3.order, []string{"brave"}) {
 		t.Errorf("bing, duckduckgo and mojeek disabled: %v, %v", es3.order, err)
+	}
+	es3.close()
+
+	cfg.Engines["brave"] = config.EngineConfig{Enabled: false, Weight: 1}
+	es4, err := buildEngines(cfg)
+	if err != nil || len(es4.order) != 0 {
+		t.Errorf("all disabled: %v, %v", es4.order, err)
 	}
 }
 
