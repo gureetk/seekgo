@@ -130,10 +130,43 @@ func ParseAnubis(body []byte) (*AnubisChallenge, error) {
 	if raw, ok := scriptJSON(body, "anubis_base_prefix"); ok {
 		var prefix string
 		if json.Unmarshal(raw, &prefix) == nil {
+			// The answer goes to this prefix on Startpage, with the
+			// session's cookies. A prefix that is not a plain path, such
+			// as "@other.example", would send them to another host.
+			if !isPathPrefix(prefix) {
+				return nil, anubisError("base prefix is not a path")
+			}
 			c.BasePrefix = strings.TrimRight(prefix, "/")
 		}
 	}
 	return c, nil
+}
+
+// isPathPrefix reports whether p is empty or a plain absolute path: one
+// slash, then segments of letters, digits, "-", "." and "_" with single
+// slashes between them, and none that is "." or "..".
+func isPathPrefix(p string) bool {
+	if p == "" {
+		return true
+	}
+	if p[0] != '/' {
+		return false
+	}
+	for _, seg := range strings.Split(strings.TrimRight(p[1:], "/"), "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+		if seg == "" && p != "/" {
+			return false
+		}
+		for i := 0; i < len(seg); i++ {
+			c := seg[i]
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // SolveAnubis finds the challenge's answer. It returns an error wrapping

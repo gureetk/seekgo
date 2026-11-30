@@ -648,16 +648,30 @@ func checkListen(addr string) error {
 }
 
 // TrustedProxyPrefixes parses server.trusted_proxies. Each entry is an IP
-// address or a CIDR prefix.
+// address or a CIDR prefix. An IPv4 address or prefix written inside IPv6
+// (::ffff:10.0.0.0/104) becomes the IPv4 one, which is the form the
+// server compares a peer's address in.
 func (c *Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
 	out := make([]netip.Prefix, 0, len(c.Server.TrustedProxies))
 	for _, s := range c.Server.TrustedProxies {
 		if p, err := netip.ParsePrefix(s); err == nil {
+			if p.Addr().Is4In6() {
+				// The server compares an IPv4 address as IPv4, also one
+				// that came inside IPv6, so a prefix kept in the mapped
+				// form would hold no address at all.
+				if p.Bits() < 96 {
+					return nil, fmt.Errorf("%q is an IPv4-mapped prefix shorter than /96; write the IPv4 prefix", s)
+				}
+				p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+			}
 			out = append(out, p.Masked())
 			continue
 		}
+		// An address may carry a zone, which is dropped, but not one
+		// that swallowed a prefix length, as in fe80::1%eth0/64: a
+		// prefix takes no zone.
 		a, err := netip.ParseAddr(s)
-		if err != nil {
+		if err != nil || strings.Contains(s, "/") {
 			return nil, fmt.Errorf("%q is not an IP address or CIDR prefix", s)
 		}
 		a = a.Unmap()

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -200,5 +201,34 @@ func TestPassPath(t *testing.T) {
 	if got := c.PassPath(s, "/", 0); !strings.HasPrefix(got, "/anubis/.within.website/x/cmd/anubis/api/pass-challenge?") ||
 		!strings.Contains(got, "&redir=%2F&elapsedTime=0&") {
 		t.Errorf("with a prefix: %s", got)
+	}
+}
+
+// The page's base prefix is where the answer goes, with the session's
+// cookies. Only a plain path is taken; anything else is a challenge the
+// solver refuses, so that no page can send the answer to another host.
+// FuzzAnubis found the first of these.
+func TestParseAnubisBasePrefix(t *testing.T) {
+	for prefix, want := range map[string]string{
+		"": "", "/": "", "/anubis": "/anubis", "/anubis/": "/anubis", "/a/b-c/d_e.f": "/a/b-c/d_e.f",
+	} {
+		c, err := ParseAnubis([]byte(anubisPage("fast", 1, madeUpData, "id", prefix)))
+		if err != nil || c.BasePrefix != want {
+			t.Errorf("prefix %q: %v, %+v; want %q", prefix, err, c, want)
+			continue
+		}
+		u, err := url.Parse(Base + c.PassPath(AnubisSolution{Hash: "00"}, "/sp/search", time.Second))
+		if err != nil || u.Host != "www.startpage.com" || u.Path != want+PassChallengePath {
+			t.Errorf("prefix %q: the answer goes to %v (%v)", prefix, u, err)
+		}
+	}
+	for _, prefix := range []string{
+		"@other.example", "@other.example/", ".other.example", ":8443", "//other.example", "//other.example/x",
+		"/a//b", "/../x", "/a/./b", "/a/..", "anubis", "/a?x=1", "/a#x", "/a b", "/a%2f", `/a\\b`, "/é",
+		"https://other.example", "/a@b", "/a:b",
+	} {
+		if c, err := ParseAnubis([]byte(anubisPage("fast", 1, madeUpData, "id", prefix))); !errors.Is(err, engine.ErrCaptcha) || c != nil {
+			t.Errorf("prefix %q: %v, %+v; want a captcha", prefix, err, c)
+		}
 	}
 }

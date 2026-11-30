@@ -85,9 +85,19 @@ func TestASCIIHost(t *testing.T) {
 		"127.1", "2130706433", "0x7f000001", "0x7f.0.0.1", "10.1", "example.123",
 		"fe80::1%eth0",
 		"ex ample.com", "exam_ple.com", "example.com\x00.evil", "a/b.com",
+		// Not UTF-8, and names whose ASCII form idna itself refuses:
+		// neither has one spelling that both the check and the dialer
+		// accept. FuzzSignedAddress found the first.
+		"t\xd0.t", "\xff.example", "img\xc3.example.com", "a\ufffdb.example", "xn--t-q10i.t",
 	} {
 		if got, err := asciiHost(in); !errors.Is(err, ErrBlocked) {
 			t.Errorf("asciiHost(%q) = %q, %v; want ErrBlocked", in, got, err)
+		}
+	}
+	// Whatever asciiHost accepts reads as itself.
+	for _, out := range good {
+		if again, err := asciiHost(out); err != nil || again != out {
+			t.Errorf("asciiHost(%q) = %q, %v; want it unchanged", out, again, err)
 		}
 	}
 }
