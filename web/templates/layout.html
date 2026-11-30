@@ -18,13 +18,29 @@
 <a class="skip" href="#main">{{t "nav.skip"}}</a>
 {{- end}}
 
-{{/* The top bar of the results and error pages. It takes the query. */}}
+{{/* The top bar of the results and error pages. It takes the query.
+"bar-images" is the same bar for the images page, whose searches stay
+image searches. */}}
 {{define "bar" -}}
+{{template "bar-open" .}}
+{{template "bar-close"}}
+{{- end}}
+
+{{define "bar-images" -}}
+{{template "bar-open" .}}
+<input type="hidden" name="categories" value="images">
+{{template "bar-close"}}
+{{- end}}
+
+{{define "bar-open" -}}
 <header class="bar">
 <div class="bar-in">
 <a class="brand" href="/">{{t "site.name"}}</a>
 <form class="bar-search" action="/search" method="get" role="search">
 <input type="search" name="q" value="{{.}}" aria-label="{{t "results.search_label"}}" maxlength="500" autocomplete="off">
+{{- end}}
+
+{{define "bar-close" -}}
 </form>
 <a class="prefs" href="/preferences">{{t "nav.preferences"}}</a>
 </div>

@@ -27,11 +27,16 @@ const (
 	maxImageSrcLen = 8 << 10
 )
 
-// webResult is one web result as a search returns it.
+// webResult is one result as a search returns it: a web result, or an
+// image result with its thumbnail.
 type webResult struct {
 	URL     string
 	Title   string
 	Content string
+	// Thumbnail is an image result's thumbnail as the image proxy serves
+	// it: a signed /img path, never the image host's address. An image
+	// result without one is not shown.
+	Thumbnail string
 }
 
 // infobox is the box beside the results.
@@ -61,9 +66,11 @@ type webPage struct {
 	Last int
 	// Unresponsive names the engines that gave no answer.
 	Unresponsive []string
+	// Engines is how many engines returned the results.
+	Engines int
 }
 
-// webSearchFunc runs a web search for one page. The server uses
+// webSearchFunc runs a web or image search for one page. The server uses
 // liveSearch; tests can put a stub in its place. An *errNoAnswer means no
 // engine answered.
 type webSearchFunc func(ctx context.Context, q engine.Query) (webPage, error)
@@ -105,6 +112,25 @@ type infoboxView struct {
 	// Image is a signed /img path, or empty.
 	Image  string
 	Source string
+}
+
+// imagesView is what images.html renders. Every link in it has passed
+// safeURL, and every thumbnail is a signed /img path.
+type imagesView struct {
+	Query  string
+	Images []imageItem
+	// Summary is the line above the grid: how many images, from how many
+	// engines, and that they load through this server.
+	Summary string
+	Pages   pager
+	Notice  string
+}
+
+type imageItem struct {
+	URL   string // the page the image is on
+	Host  string // that page's host, without www.
+	Title string
+	Thumb string // a signed /img path
 }
 
 type pager struct {
@@ -157,7 +183,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	q := engine.Query{
 		Text:       text,
-		Category:   engine.Web,
+		Category:   parseCategory(r.Form.Get("categories")),
 		Page:       parsePage(r.Form.Get("pageno")),
 		SafeSearch: engine.SafeModerate,
 	}
@@ -180,9 +206,45 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if q.IsImages() {
+		v := buildImagesView(text, q.PageNumber(), res)
+		v.Notice = s.notice(res.Unresponsive)
+		if len(v.Images) > 0 {
+			v.Summary = s.imagesSummary(len(v.Images), res.Engines)
+		}
+		s.render(w, "images.html", v)
+		return
+	}
 	v := buildResultsView(text, q.PageNumber(), res)
 	v.Notice = s.notice(res.Unresponsive)
 	s.render(w, "results.html", v)
+}
+
+// parseCategory reads SearXNG's categories parameter: images, or general
+// (web) for anything else. A list such as "general,images" is web.
+func parseCategory(v string) engine.Category {
+	if strings.TrimSpace(strings.ToLower(v)) == "images" {
+		return engine.Images
+	}
+	return engine.Web
+}
+
+// imagesSummary is the line above the image grid, such as "35 images
+// from 2 engines · loaded through this server".
+func (s *Server) imagesSummary(images, engines int) string {
+	count := s.msg("results.images_count", images)
+	if images == 1 {
+		count = s.msg("results.images_count_one")
+	}
+	from := s.msg("results.images_engines", engines)
+	if engines == 1 {
+		from = s.msg("results.images_engines_one")
+	}
+	line := count
+	if engines > 0 {
+		line += " " + from
+	}
+	return line + " · " + s.msg("results.images_proxied")
 }
 
 // normalizeQuery trims the search text and collapses each run of white
@@ -266,6 +328,32 @@ func buildResultsView(q string, page int, res webPage) resultsView {
 			box.Image = ib.Image
 		}
 		v.Infobox = box
+	}
+	return v
+}
+
+// buildImagesView keeps the image results with a safe link and a proxied
+// thumbnail, in order.
+func buildImagesView(q string, page int, res webPage) imagesView {
+	last := res.Last
+	if len(res.Results) == 0 {
+		last = page
+	}
+	v := imagesView{Query: q, Pages: makePager(page, last)}
+	for _, r := range res.Results {
+		u, ok := safeURL(r.URL)
+		if !ok || !proxiedImage(r.Thumbnail) {
+			continue
+		}
+		host := strings.TrimPrefix(u.Hostname(), "www.")
+		title := strings.TrimSpace(r.Title)
+		if title == "" {
+			title = host
+		}
+		v.Images = append(v.Images, imageItem{URL: u.String(), Host: host, Title: title, Thumb: r.Thumbnail})
+	}
+	if len(v.Images) == 0 {
+		v.Pages = makePager(page, page)
 	}
 	return v
 }

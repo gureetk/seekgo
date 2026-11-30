@@ -78,7 +78,13 @@ type merged struct {
 //     results of the next engine that the earlier ones did not return, and
 //     so on.
 //
-// Results whose URL is not an absolute http or https URL are dropped.
+// Image results (those with an ImageURL) are deduped on the image's own
+// address, not on the page's, so that several pictures from one page stay
+// apart and one picture that two engines found on different pages is
+// one result.
+//
+// Results whose URL is not an absolute http or https URL are dropped, and
+// so are image results whose ImageURL is not one.
 func Merge(runs []Run, rk Ranking) []engine.Result {
 	rank := map[string]int{}
 	for i, id := range rk.Order {
@@ -97,7 +103,7 @@ func Merge(runs []Run, rk Ranking) []engine.Result {
 	for _, run := range runs {
 		w := rk.weight(run.Engine)
 		for i, r := range run.Results {
-			key, ok := DedupeKey(r.URL)
+			key, ok := resultKey(r)
 			if !ok {
 				continue
 			}
@@ -138,6 +144,19 @@ func Merge(runs []Run, rk Ranking) []engine.Result {
 		out[i] = m.res
 	}
 	return out
+}
+
+// resultKey is the dedupe key of r: DedupeKey of its image's address for
+// an image result, of its URL otherwise. The two kinds never share a key.
+func resultKey(r engine.Result) (string, bool) {
+	if _, ok := DedupeKey(r.URL); !ok {
+		return "", false
+	}
+	if r.ImageURL == "" {
+		return DedupeKey(r.URL)
+	}
+	key, ok := DedupeKey(r.ImageURL)
+	return "image " + key, ok
 }
 
 // sortByScore orders results by Score, highest first, then by lead engine in
