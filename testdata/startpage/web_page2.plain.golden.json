@@ -1,0 +1,52 @@
+[
+  {
+    "url": "https://medium.com/codex/rust-101-everything-you-need-to-know-about-rust-f3dd0ae99f4c",
+    "title": "Rust 101 — Everything you need to know about Rust - Medium",
+    "snippet": "Feb 24, 2023 ... Rust is a programming language that is built to be fast, secure, reliable and supposedly easier to program. Rust was, on the contrary, not built ..."
+  },
+  {
+    "url": "https://stackoverflow.blog/2020/01/20/what-is-rust-and-why-is-it-so-popular/",
+    "title": "What is Rust and why is it so popular? - Stack Overflow",
+    "snippet": "Jan 20, 2020 ... One of the biggest benefits of using a systems programming language is the ability to have control over low-level details. Rust gives you the ..."
+  },
+  {
+    "url": "https://learn.microsoft.com/en-us/shows/beginners-series-to-rust/",
+    "title": "Beginner's Series to Rust | Microsoft Learn",
+    "snippet": "In this series, you will learn the fundamentals of Rust development. We'll start by downloading the tools you need to program with Rust ..."
+  },
+  {
+    "url": "https://www.scs.stanford.edu/~zyedidia/docs/rust/rust_book.pdf",
+    "title": "The Rust Programming Language",
+    "snippet": "The Rust programming language helps you write faster, more reliable software. High-level ergonomics and low-level control are often at odds in ..."
+  },
+  {
+    "url": "https://codesignal.com/learn/paths/rust-programming-for-beginners",
+    "title": "Rust Programming for Beginners | CodeSignal Learn",
+    "snippet": "Elevate your skills in handling textual data within Rust. This course dives into string operations, processing, and parsing, enabling efficient manipulation and ..."
+  },
+  {
+    "url": "https://www.youtube.com/playlist?list=PLDbRgZ0OOEpUkWDGqp91ODn0dk7LPBAUL",
+    "title": "Rust Programming Tutorial - YouTube",
+    "snippet": "Rust Programming Tutorial · Install the Rust Toolchain on an Ubuntu Linux Server · Beginner's Guide to Rust Data Types and Variables · Rust Functions and ..."
+  },
+  {
+    "url": "https://google.github.io/comprehensive-rust/",
+    "title": "Welcome to Comprehensive Rust - Google",
+    "snippet": "The course assumes that you already know how to program. Rust is a statically-typed language and we will sometimes make comparisons with C and C++ to better ..."
+  },
+  {
+    "url": "https://academy.jetbrains.com/course/16631",
+    "title": "Learn Rust - JetBrains Academy",
+    "snippet": "This beginner-friendly course adapts the acclaimed Rustlings project and The Rust Programming Language book by Steve Klabnik and Carol Nichols. Each concept ..."
+  },
+  {
+    "url": "https://rustfoundation.org/",
+    "title": "The Rust Foundation - Official",
+    "snippet": "The Rust Foundation is the nonprofit steward of the Rust programming language and its vibrant open source community. Learn more and get involved today."
+  },
+  {
+    "url": "https://strapi.io/blog/rust-vs-other-programming-languages-what-sets-rust-apart",
+    "title": "Rust Vs. Other Programming Languages: What Sets Rust Apart?",
+    "snippet": "Jun 13, 2024 ... Modern Syntax Rust offers a more modern and expressive syntax compared to C++, which has a more complex syntax. Rust has a smaller feature set ..."
+  }
+]

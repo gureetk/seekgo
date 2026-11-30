@@ -74,6 +74,14 @@ weight = 1.0
 client = ""
 http3 = false
 
+# Off by default: Startpage challenges automated clients, and its terms may
+# not allow them. Turning it on is your decision.
+[engines.startpage]
+enabled = false
+weight = 1.0
+client = ""
+http3 = false
+
 [imgproxy]
 # Disk cache of proxied images. Seekgo runs without one if this is not
 # writable.

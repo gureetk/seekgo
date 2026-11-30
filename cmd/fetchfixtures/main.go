@@ -47,6 +47,7 @@ import (
 	"github.com/gureetk/seekgo/internal/engine/brave"
 	"github.com/gureetk/seekgo/internal/engine/duckduckgo"
 	"github.com/gureetk/seekgo/internal/engine/mojeek"
+	"github.com/gureetk/seekgo/internal/engine/startpage"
 	"github.com/gureetk/seekgo/internal/netx"
 	"github.com/gureetk/seekgo/internal/netx/full"
 	"github.com/gureetk/seekgo/internal/scrub"
@@ -89,9 +90,10 @@ type target struct {
 	// build returns the request, given the query with results and the one
 	// without.
 	build func(q, none string) (*netx.Request, error)
-	// do, when set, sends the target in place of build and returns the
-	// request it judges by.
-	do      func(ctx context.Context, c netx.Client) (*netx.Response, *netx.Request, error)
+	// do, when set, sends the target in place of build, given the query
+	// with results and the one without, and returns the request it judges
+	// by.
+	do      func(ctx context.Context, c netx.Client, q, none string) (*netx.Response, *netx.Request, error)
 	mode    mode
 	markers markers
 	// judge, when set, gives the first look in place of the markers.
@@ -119,14 +121,16 @@ func web(fn func(engine.Query) (*netx.Request, error), page int, none bool) func
 	}
 }
 
-func images(fn func(engine.Query) (*netx.Request, error)) func(q, n string) (*netx.Request, error) {
-	return func(q, _ string) (*netx.Request, error) { return fn(query(q, engine.Images, 1)) }
+func images(fn func(engine.Query) (*netx.Request, error), none bool) func(q, n string) (*netx.Request, error) {
+	return func(q, n string) (*netx.Request, error) {
+		if none {
+			q = n
+		}
+		return fn(query(q, engine.Images, 1))
+	}
 }
 
-var (
-	plainMode = modes[0]
-	braveMode = modes[2]
-)
+var plainMode = modes[0]
 
 var (
 	// Bing's no-results page puts li.b_no in ol#b_results. It also sends
@@ -134,7 +138,11 @@ var (
 	bingWeb    = markers{results: []string{`class="b_algo"`}, empty: []string{`class="b_no"`}, block: []string{"captcha"}}
 	bingImages = markers{results: []string{`class="iusc"`}, block: []string{"captcha"}}
 	ddgWeb     = markers{results: []string{"web-result"}, block: []string{"challenge-form", "anomaly-modal"}}
-	braveWeb   = markers{results: []string{"results:[{"}, empty: []string{"noResults:!0", "noResults:true"}, block: []string{"captcha"}}
+	// Brave's image page data, as M10's parser reads it.
+	braveImages = markers{results: []string{"results:[{"}, empty: []string{"noResults:!0", "noResults:true"}, block: []string{"captcha"}}
+	// Startpage's page data: the web-google entry, or the no-results notice.
+	startpageWeb = markers{results: []string{`"display_type":"web-google"`}, empty: []string{`"display_type":"notice-noresults`},
+		block: []string{`id="anubis_challenge"`}}
 	// Mojeek's results are ul.results-standard items with an a.ob link;
 	// the list without any is the no-results page. Its 403 page and its
 	// challenge are the blocks.
@@ -146,15 +154,14 @@ var (
 var targets = []target{
 	{engine: bing.Name, label: "bing web", file: "bing_web.html", probe: true, build: web(bing.BuildRequest, 1, false), mode: plainMode, markers: bingWeb},
 	{engine: bing.Name, file: "bing_web_none.html", build: web(bing.BuildRequest, 1, true), mode: plainMode, markers: bingWeb},
-	{engine: bing.Name, label: "bing images", file: "bing_images.html", probe: true, build: images(bing.BuildRequest), mode: plainMode, markers: bingImages},
+	{engine: bing.Name, label: "bing images", file: "bing_images.html", probe: true, build: images(bing.BuildRequest, false), mode: plainMode, markers: bingImages},
 
 	{engine: duckduckgo.Name, label: "duckduckgo web", file: "duckduckgo_web.html", probe: true, build: web(duckduckgo.BuildRequest, 1, false), mode: plainMode, markers: ddgWeb},
 	{engine: duckduckgo.Name, file: "duckduckgo_web_none.html", build: web(duckduckgo.BuildRequest, 1, true), mode: plainMode, markers: ddgWeb},
 
-	{engine: brave.Name, label: "brave web", file: "brave_web.html", probe: true, build: web(brave.BuildRequest, 1, false), mode: braveMode, markers: braveWeb},
-	{engine: brave.Name, file: "brave_web_p2.html", build: web(brave.BuildRequest, 2, false), mode: braveMode, markers: braveWeb},
-	{engine: brave.Name, file: "brave_web_none.html", build: web(brave.BuildRequest, 1, true), mode: braveMode, markers: braveWeb},
-	{engine: brave.Name, label: "brave images", file: "brave_images.html", probe: true, build: images(brave.BuildRequest), mode: braveMode, markers: braveWeb},
+	// Brave serves images only, on the plain client, as seekgo asks them.
+	{engine: brave.Name, label: "brave images", file: "brave_images.html", probe: true, build: images(brave.BuildRequest, false), mode: plainMode, markers: braveImages},
+	{engine: brave.Name, file: "brave_images_none.html", build: images(brave.BuildRequest, true), mode: plainMode, markers: braveImages},
 
 	{engine: mojeek.Name, label: "mojeek challenge", file: mojeekChallengeFile, probe: true, probeOnly: true, mode: plainMode,
 		build:   func(_, _ string) (*netx.Request, error) { return mojeek.ChallengeRequest(), nil },
@@ -169,6 +176,13 @@ var targets = []target{
 	{engine: mojeek.Name, file: "mojeek_web.html", token: true, build: web(mojeek.BuildRequest, 1, false), mode: plainMode, markers: mojeekWeb},
 	{engine: mojeek.Name, file: "mojeek_web_p2.html", token: true, build: web(mojeek.BuildRequest, 2, false), mode: plainMode, markers: mojeekWeb},
 	{engine: mojeek.Name, file: "mojeek_web_none.html", token: true, build: web(mojeek.BuildRequest, 1, true), mode: plainMode, markers: mojeekWeb},
+
+	// Startpage's row runs the engine's own handshake (the home page for
+	// the sc code, and any challenge on the way) before the search. Its
+	// request here is the search without an sc code.
+	{engine: startpage.Name, label: "startpage web", file: "startpage_web.html", probe: true, probeOnly: true, mode: plainMode,
+		build: func(q, _ string) (*netx.Request, error) { return startpage.SearchRequest(query(q, engine.Web, 1), "") },
+		do:    probeStartpage, markers: startpageWeb},
 }
 
 // The files of Mojeek's handshake.
@@ -177,7 +191,7 @@ const (
 	mojeekVerifyFile    = "mojeek_verify.txt"
 )
 
-var engineNames = []string{bing.Name, brave.Name, duckduckgo.Name, mojeek.Name}
+var engineNames = []string{bing.Name, brave.Name, duckduckgo.Name, mojeek.Name, startpage.Name}
 
 type config struct {
 	engines []string
@@ -345,7 +359,7 @@ func send(ctx context.Context, cfg *config, c netx.Client, t target, cookies map
 	ctx, cancel := context.WithTimeout(ctx, cfg.timeout)
 	defer cancel()
 	if t.do != nil {
-		return t.do(ctx, c)
+		return t.do(ctx, c, cfg.query, cfg.none)
 	}
 	req, err := t.build(cfg.query, cfg.none)
 	if err != nil {
@@ -395,7 +409,7 @@ func handshake(ctx context.Context, cfg *config, c netx.Client) (map[string]stri
 
 // probeVerify is the verify row of the probe: a whole handshake, judged
 // by its verify call.
-func probeVerify(ctx context.Context, c netx.Client) (*netx.Response, *netx.Request, error) {
+func probeVerify(ctx context.Context, c netx.Client, _, _ string) (*netx.Response, *netx.Request, error) {
 	rec := &recorder{Client: c}
 	_, err := mojeek.Solver{}.Solve(ctx, rec)
 	for _, cl := range rec.calls {
@@ -407,6 +421,12 @@ func probeVerify(ctx context.Context, c netx.Client) (*netx.Response, *netx.Requ
 		err = errors.New("no verify call")
 	}
 	return nil, nil, err
+}
+
+// probeStartpage is Startpage's row of the probe: a new engine, so a new
+// handshake in each client mode, and the search for q.
+func probeStartpage(ctx context.Context, c netx.Client, q, _ string) (*netx.Response, *netx.Request, error) {
+	return startpage.New().Fetch(ctx, c, query(q, engine.Web, 1))
 }
 
 // verifyVerdict is the first look at the answer to Mojeek's verify call:
@@ -494,6 +514,9 @@ func shortErr(err error) string {
 		return "error: body over 2 MB"
 	case errors.Is(err, netx.ErrTooManyRedirects):
 		return "error: too many redirects"
+	case errors.Is(err, engine.ErrCaptcha):
+		// Startpage's row says why, such as a redirect to /sp/captcha.
+		return "captcha: " + strings.TrimSuffix(strings.TrimPrefix(err.Error(), "startpage: "), ": "+engine.ErrCaptcha.Error())
 	}
 	var ue *url.Error
 	if errors.As(err, &ue) {

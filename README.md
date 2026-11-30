@@ -5,8 +5,8 @@ several search engines, merges the results and shows them without
 JavaScript, trackers or third-party requests. It is one static binary with
 its templates embedded.
 
-Status: early development. Web search asks Bing, DuckDuckGo and Mojeek,
-and image search asks Bing and Brave, with thumbnails loaded through
+Status: early development. Web search asks Bing, DuckDuckGo and Mojeek
+(and Startpage, if you turn it on), and image search asks Bing and Brave, with thumbnails loaded through
 Seekgo's own image proxy. Preferences, the API key and the per-visitor
 rate limits come in later milestones.
 
@@ -54,7 +54,9 @@ the run if anything is left. For Mojeek, a capture runs the handshake
 once, with the server's solver, and sends Mojeek's three searches with its
 token, at least `-mojeek-delay` (30s) apart. The token is never printed and
 never written to scrubbed/. The probe's `mojeek verify` row runs a whole
-handshake in each client mode. `-engine brave,bing` limits the run, and
+handshake in each client mode, and the `startpage web` row runs
+Startpage's own handshake before its search. Brave is captured for image
+search only, on the plain client. `-engine brave,bing` limits the run, and
 `-help` lists the other flags. If an engine fails in every mode but works
 in a browser on the same IP, `scripts/ref_probe.py <engine>` sends the same
 request with curl_cffi (see its header for setup).
@@ -119,6 +121,16 @@ listed as "warming up" and does not count against its health. After three
 failed handshakes in a row it counts as a captcha. A failed handshake is
 logged at warn level and tried again after a pause that doubles each time,
 from 1 minute up to 1 hour.
+
+Startpage (web results from Google's index, pages 1 to 10) is off by
+default, because it challenges automated clients and its terms may not
+allow them. Turning it on with `[engines.startpage] enabled = true` is
+your decision. Seekgo then reads a code from Startpage's home page before
+the first search and keeps it, with any cookies, in memory for an hour.
+When Startpage answers with its proof-of-work page (Anubis), Seekgo
+solves it, up to difficulty 5; a harder one, a redirect to its captcha
+page or a challenge that comes back counts as a captcha and suspends
+Startpage.
 
 ## Config
 

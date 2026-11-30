@@ -38,7 +38,7 @@ const EnvConfig = "SEEKGO_CONFIG"
 
 // KnownEngines lists the engine names a config may refer to. Engine
 // milestones add theirs here.
-var KnownEngines = []string{"bing", "brave", "duckduckgo", "mojeek"}
+var KnownEngines = []string{"bing", "brave", "duckduckgo", "mojeek", "startpage"}
 
 // Config is the effective configuration.
 type Config struct {
@@ -246,6 +246,9 @@ func Defaults() *Config {
 			"brave":      {Enabled: true, Weight: 1.0},
 			"duckduckgo": {Enabled: true, Weight: 0.5},
 			"mojeek":     {Enabled: true, Weight: 1.0},
+			// Startpage (M15) is off by default: it challenges automated
+			// clients, and its terms may not allow them.
+			"startpage": {Enabled: false, Weight: 1.0},
 		},
 		Imgproxy: ImgproxyConfig{
 			CacheDir: "/var/cache/seekgo",
