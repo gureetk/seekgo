@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/pbkdf2"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -165,6 +166,71 @@ func TestSolveLimits(t *testing.T) {
 		if d := time.Since(start); d > 10*time.Second {
 			t.Errorf("%s: took %v", name, d)
 		}
+	}
+}
+
+// mojeek-1: a key prefix with an odd number of hex digits is compared as
+// ALTCHA's own solver compares it, by the key's hex text. The solver used
+// to refuse such a challenge as "not hex", which failed the handshake.
+func TestSolveOddKeyPrefix(t *testing.T) {
+	c := challenge(ChallengeParams{KeyLength: 20})
+	nonce, _ := hex.DecodeString(c.Parameters.Nonce)
+	salt, _ := hex.DecodeString(c.Parameters.Salt)
+	keys := make([]string, 400)
+	for n := range keys {
+		key, err := pbkdf2.Key(sha256.New, string(append(nonce[:len(nonce):len(nonce)], byte(n>>24), byte(n>>16), byte(n>>8), byte(n))), salt, 1, 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[n] = hex.EncodeToString(key)
+	}
+	// first is the first counter whose key's hex text starts with prefix.
+	first := func(prefix string) int {
+		for n, k := range keys {
+			if strings.HasPrefix(k, prefix) {
+				return n
+			}
+		}
+		return -1
+	}
+	for _, digits := range []int{1, 3, 39} {
+		c.Parameters.KeyPrefix = keys[300][:digits]
+		want := first(c.Parameters.KeyPrefix)
+		s, err := Solve(context.Background(), c)
+		if err != nil || s.Counter != want || s.DerivedKey != keys[want] {
+			t.Errorf("%d digits: %+v, %v; want counter %d", digits, s, err, want)
+		}
+		// Upper-case digits are the same prefix.
+		c.Parameters.KeyPrefix = strings.ToUpper(c.Parameters.KeyPrefix)
+		if s, err := Solve(context.Background(), c); err != nil || s.Counter != want {
+			t.Errorf("%d upper-case digits: %+v, %v; want counter %d", digits, s, err, want)
+		}
+	}
+	// Half a byte counts: the three digits of a key whose third digit
+	// differs from the wanted one do not fit, though the first byte does.
+	key := keys[300]
+	other := "0"
+	if key[2] == '0' {
+		other = "1"
+	}
+	c.Parameters.KeyPrefix = key[:2] + other
+	if s, err := Solve(context.Background(), c); err == nil && s.Counter == 300 {
+		t.Errorf("counter 300 solves the prefix %q, its key is %s", c.Parameters.KeyPrefix, key)
+	}
+	// The limits hold for an odd prefix too.
+	for name, p := range map[string]ChallengeParams{
+		"not hex":         {KeyPrefix: "00g"},
+		"not hex at all":  {KeyPrefix: "x"},
+		"prefix past key": {KeyLength: 2, KeyPrefix: "00112"},
+	} {
+		if _, err := Solve(context.Background(), challenge(p)); !errors.Is(err, netx.ErrChallengeFailed) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A prefix as long as the key, less half a byte, is still a prefix.
+	c = challenge(ChallengeParams{KeyLength: 2, KeyPrefix: "fff"})
+	if _, err := solve(context.Background(), c, 2); err == nil || strings.Contains(err.Error(), "longer") || strings.Contains(err.Error(), "hex") {
+		t.Errorf("a three-digit prefix for a two-byte key: %v, want no solution in two tries", err)
 	}
 }
 

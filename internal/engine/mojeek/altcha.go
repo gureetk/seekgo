@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"strings"
 
 	"github.com/gureetk/seekgo/internal/netx"
 )
@@ -110,7 +111,7 @@ func solve(ctx context.Context, c *Challenge, maxCounter int) (Solution, error) 
 	}
 	nonce, err1 := hex.DecodeString(p.Nonce)
 	salt, err2 := hex.DecodeString(p.Salt)
-	prefix, err3 := hex.DecodeString(p.KeyPrefix)
+	fits, err3 := keyPrefix(p.KeyPrefix)
 	if err := errors.Join(err1, err2, err3); err != nil {
 		return Solution{}, challengeError("nonce, salt or key prefix is not hex")
 	}
@@ -119,7 +120,7 @@ func solve(ctx context.Context, c *Challenge, maxCounter int) (Solution, error) 
 		return Solution{}, challengeError("cost %d is outside 1 to %d", p.Cost, MaxCost)
 	case p.KeyLength < 1 || p.KeyLength > MaxKeyLength:
 		return Solution{}, challengeError("key length %d is outside 1 to %d", p.KeyLength, MaxKeyLength)
-	case len(prefix) > p.KeyLength:
+	case len(p.KeyPrefix) > 2*p.KeyLength:
 		return Solution{}, challengeError("key prefix is longer than the key")
 	}
 	password := make([]byte, len(nonce)+4)
@@ -133,11 +134,29 @@ func solve(ctx context.Context, c *Challenge, maxCounter int) (Solution, error) 
 		if err != nil {
 			return Solution{}, challengeError("pbkdf2: %v", err)
 		}
-		if bytes.HasPrefix(key, prefix) {
+		if fits(key) {
 			return Solution{Counter: n, DerivedKey: hex.EncodeToString(key)}, nil
 		}
 	}
 	return Solution{}, challengeError("no solution in %d tries", maxCounter)
+}
+
+// keyPrefix returns the test of a derived key against the challenge's key
+// prefix, or an error when the prefix is not hex. It compares as ALTCHA's
+// own solver does (solveChallenge in src/v2/pow.ts of altcha-org/altcha-lib;
+// SearXNG's solve_altcha reads the prefix as bytes only): the bytes when
+// the prefix has an even number of hex digits, and the key's lower-case hex
+// text when the number is odd, since its last digit is half a byte.
+func keyPrefix(prefix string) (fits func(key []byte) bool, err error) {
+	if len(prefix)%2 == 0 {
+		b, err := hex.DecodeString(prefix)
+		return func(key []byte) bool { return bytes.HasPrefix(key, b) }, err
+	}
+	if _, err := hex.DecodeString(prefix + "0"); err != nil {
+		return nil, err
+	}
+	text := strings.ToLower(prefix)
+	return func(key []byte) bool { return strings.HasPrefix(hex.EncodeToString(key), text) }, nil
 }
 
 // VerifyPayload returns the value of the verify call's altcha part: the

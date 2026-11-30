@@ -71,6 +71,8 @@ func FuzzChallenge(f *testing.F) {
 		string(cheapChallenge),
 		`{"parameters":{"algorithm":"PBKDF2/SHA-512","cost":2,"keyLength":64,"keyPrefix":"00","nonce":"ab","salt":""},"signature":"s"}`,
 		`{"parameters":{"algorithm":"PBKDF2/SHA-384","cost":1,"keyLength":1,"keyPrefix":"0000","nonce":"00","salt":"00"}}`,
+		`{"parameters":{"algorithm":"PBKDF2/SHA-256","cost":1,"keyLength":2,"keyPrefix":"A","nonce":"00","salt":"00"}}`,
+		`{"parameters":{"algorithm":"PBKDF2/SHA-256","cost":1,"keyLength":1,"keyPrefix":"abc","nonce":"00","salt":"00"}}`,
 		`{"parameters":{"algorithm":"SHA-256","cost":1,"keyLength":32,"nonce":"00"}}`,
 		`{"parameters":{"algorithm":"PBKDF2/SHA-256","cost":99999999999,"keyLength":-5,"keyPrefix":"zz","nonce":"0","salt":"x"}}`,
 	} {
@@ -102,8 +104,7 @@ func FuzzChallenge(f *testing.F) {
 		}
 		p := c.Parameters
 		key, herr := hex.DecodeString(sol.DerivedKey)
-		prefix, _ := hex.DecodeString(p.KeyPrefix)
-		if herr != nil || sol.Counter < 0 || sol.Counter >= tries || len(key) != p.KeyLength || !bytes.HasPrefix(key, prefix) ||
+		if herr != nil || sol.Counter < 0 || sol.Counter >= tries || len(key) != p.KeyLength || !strings.HasPrefix(sol.DerivedKey, strings.ToLower(p.KeyPrefix)) ||
 			p.Cost < 1 || p.Cost > MaxCost || p.KeyLength < 1 || p.KeyLength > MaxKeyLength {
 			t.Fatalf("solution %+v for %+v", sol, p)
 		}
