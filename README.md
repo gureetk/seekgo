@@ -595,13 +595,14 @@ parameters win over the cookie, and `format=json` never reads it.
 
 These figures are from the measuring run, on 2026-11-30: the whole server
 with all five engines on, answering from the saved pages in `testdata/`
-through a local stand-in for each engine's host, on Go 1.24 and amd64. No
-real engine and no real picture host was asked, so read them as the
-server's own cost. `scripts/measure.sh` gets the figures for your host.
+through a local stand-in for each engine's host, on Go 1.24, amd64 and
+two cores. No real engine and no real picture host was asked, so read
+them as the server's own cost. `scripts/measure.sh` gets the figures for
+your host.
 
 | What | Figure |
 | --- | --- |
-| Binary (the `dev` build of `857d30d`) | 11.2 MB for amd64, 10.5 MB for arm64 |
+| Binary (the `dev` build) | 11.3 MB for amd64, 10.5 MB for arm64 |
 | Start, up to the first answer on `/healthz` | 12 ms |
 | Memory after the start (`VmRSS`) | 15 MB |
 | After 100 searches, web and images in turn | 44 MB, with a peak (`VmHWM`) of 45 MB |
@@ -618,8 +619,9 @@ it. With `cache_mb = 0`, 500 cached pages of image results took 78 MB of
 heap: 115 MB resident, with a peak of 193 MB.
 
 With `GOGC=50` and `GOMEMLIMIT=40MiB` in the service's environment, the
-same run stays at 40 MB after 100 searches and peaks at 48 MB, and each
-search takes about a third longer. Neither is set by default.
+same run stays at 40 MB after 100 searches and peaks at 48 MB. On those
+two cores each search then took about a third longer; on CI's four-core
+runners the difference was within the noise. Neither is set by default.
 
 To repeat the run (it needs Go and asks no engine; a plain `go test`
 skips it):
