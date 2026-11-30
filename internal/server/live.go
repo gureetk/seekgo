@@ -12,6 +12,7 @@ import (
 	"github.com/gureetk/seekgo/internal/config"
 	"github.com/gureetk/seekgo/internal/engine"
 	"github.com/gureetk/seekgo/internal/engine/bing"
+	"github.com/gureetk/seekgo/internal/engine/brave"
 	"github.com/gureetk/seekgo/internal/engine/duckduckgo"
 	"github.com/gureetk/seekgo/internal/engine/mojeek"
 	"github.com/gureetk/seekgo/internal/health"
@@ -24,6 +25,7 @@ import (
 // that is not here is left out without an error.
 var builtEngines = map[string]func() engine.Engine{
 	bing.Name:       func() engine.Engine { return bing.New() },
+	brave.Name:      func() engine.Engine { return brave.New() },
 	duckduckgo.Name: func() engine.Engine { return duckduckgo.New() },
 	mojeek.Name:     func() engine.Engine { return mojeek.New() },
 }
