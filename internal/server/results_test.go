@@ -25,7 +25,7 @@ import (
 func stubSearch(t *testing.T, page webPage) http.Handler {
 	t.Helper()
 	s := newTestServer(t, nil)
-	s.webSearch = func(context.Context, engine.Query) (webPage, error) { return page, nil }
+	s.webSearch = func(context.Context, engine.Query, searchOptions) (webPage, error) { return page, nil }
 	return s.Handler()
 }
 
@@ -329,7 +329,7 @@ func TestMakePager(t *testing.T) {
 func TestSearchPageParam(t *testing.T) {
 	var gotPage int
 	s := newTestServer(t, nil)
-	s.webSearch = func(_ context.Context, q engine.Query) (webPage, error) {
+	s.webSearch = func(_ context.Context, q engine.Query, _ searchOptions) (webPage, error) {
 		gotPage = q.PageNumber()
 		return webPage{Results: []webResult{{URL: "https://a.example/", Title: "a"}}, Last: maxPage}, nil
 	}

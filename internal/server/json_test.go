@@ -131,8 +131,9 @@ func TestJSONErrors(t *testing.T) {
 
 func TestSearchFormats(t *testing.T) {
 	s := newTestServer(t, apiOn)
+	// A format that is neither json nor html is ignored: the page.
 	w := get(t, s.Handler(), "/search?q=rust&format=csv", nil)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Unknown format") {
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
 		t.Errorf("format=csv: status %d", w.Code)
 	}
 	if w := get(t, s.Handler(), "/search?q=rust&format=html", nil); w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {

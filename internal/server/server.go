@@ -59,6 +59,8 @@ type Server struct {
 	wiki *ibox.WikipediaClient
 	// webSearch serves /search: liveSearch, or a stub in tests.
 	webSearch webSearchFunc
+	// apiKey is the SHA-256 of [api] key, or nil when no key is set.
+	apiKey []byte
 }
 
 // New builds a server from a validated config.
@@ -109,6 +111,7 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 		engines: engines,
 		wiki:    wiki,
 		health:  health.New(healthRules(cfg.Health), nil),
+		apiKey:  apiKeyHash(cfg.API.Key),
 	}
 	if cfg.Search.SaveFailedPages {
 		if cfg.Imgproxy.CacheDir == "" {

@@ -250,9 +250,10 @@ func (r *searchRun) everyEngineFailed() bool {
 // others' results are still cached. The fan-out takes the tokens, so a
 // search answered from the cache or shared with another takes none. An
 // *errNoAnswer with no names means that no engine is enabled. Any other
-// error means ctx ended first.
-func (s *Server) runSearch(ctx context.Context, q engine.Query) (*searchRun, error) {
-	engines := s.engines.registry.Select(q.CategoryOrWeb(), s.engines.order)
+// error means ctx ended first. An engine that opts leaves out is not
+// asked, and is not named among the unresponsive.
+func (s *Server) runSearch(ctx context.Context, q engine.Query, opts searchOptions) (*searchRun, error) {
+	engines := chooseEngines(s.engines.registry.Select(q.CategoryOrWeb(), s.engines.order), opts.only)
 	if len(engines) == 0 {
 		return nil, &errNoAnswer{}
 	}
@@ -289,9 +290,9 @@ func (s *Server) runSearch(ctx context.Context, q engine.Query) (*searchRun, err
 // liveSearch is the /search search for the results and images pages. An
 // image result's thumbnail is signed for the image proxy here; one the
 // proxy would not fetch is left without, and the page drops it.
-func (s *Server) liveSearch(ctx context.Context, q engine.Query) (webPage, error) {
+func (s *Server) liveSearch(ctx context.Context, q engine.Query, opts searchOptions) (webPage, error) {
 	wait := s.startInfobox(ctx, q)
-	run, err := s.runSearch(ctx, q)
+	run, err := s.runSearch(ctx, q, opts)
 	if err != nil {
 		return webPage{}, err
 	}

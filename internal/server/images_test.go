@@ -233,13 +233,14 @@ func TestImagesPageEmptyAndNotice(t *testing.T) {
 	}
 }
 
-func TestParseCategory(t *testing.T) {
+func TestParseCategories(t *testing.T) {
 	for in, want := range map[string]engine.Category{
 		"": engine.Web, "general": engine.Web, "images": engine.Images, " Images ": engine.Images,
-		"videos": engine.Web, "general,images": engine.Web,
+		"videos": engine.Web, "general,images": engine.Web, "images,general": engine.Images,
+		"videos, images": engine.Images, "news,,music": engine.Web,
 	} {
-		if got := parseCategory(in); got != want {
-			t.Errorf("parseCategory(%q) = %q, want %q", in, got, want)
+		if got := parseCategories(in); got != want {
+			t.Errorf("parseCategories(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -263,7 +264,7 @@ func TestImagesPageFromFixtures(t *testing.T) {
 	s.engines.clients[bing.Name] = fixtureClient{bingPage}
 	s.engines.clients[brave.Name] = fixtureClient{bravePage}
 
-	run, err := s.runSearch(context.Background(), engine.Query{Text: "red panda", Category: engine.Images})
+	run, err := s.runSearch(context.Background(), engine.Query{Text: "red panda", Category: engine.Images}, searchOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

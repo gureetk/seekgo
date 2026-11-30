@@ -129,6 +129,26 @@ func TestBadConfigFails(t *testing.T) {
 	}
 }
 
+func TestCheckConfigKeyAndSecret(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "good.toml")
+	if err := os.WriteFile(good, []byte("[server]\nsecret = \"secret-0123456789abcdef\"\n[api]\nenabled = true\nkey = \"key-0123456789abcdef\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := runArgs(t, "-config", good, "-check-config")
+	if code != 0 || strings.Contains(out, "0123456789abcdef") || strings.Count(out, "<redacted>") != 2 {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	short := filepath.Join(dir, "short.toml")
+	if err := os.WriteFile(short, []byte("[server]\nsecret = \"tooshort\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runArgs(t, "-config", short, "-check-config")
+	if code != 1 || !strings.Contains(errs, "server.secret") || strings.Contains(errs, "tooshort") {
+		t.Errorf("short secret: exit %d: %s", code, errs)
+	}
+}
+
 func TestBadFlags(t *testing.T) {
 	if code, _, _ := runArgs(t, "-nope"); code != 2 {
 		t.Errorf("unknown flag: exit %d, want 2", code)

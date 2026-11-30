@@ -73,7 +73,7 @@ type webPage struct {
 // webSearchFunc runs a web or image search for one page. The server uses
 // liveSearch; tests can put a stub in its place. An *errNoAnswer means no
 // engine answered.
-type webSearchFunc func(ctx context.Context, q engine.Query) (webPage, error)
+type webSearchFunc func(ctx context.Context, q engine.Query, opts searchOptions) (webPage, error)
 
 // resultsView is what results.html renders. Every URL in it has passed
 // safeURL.
@@ -146,7 +146,7 @@ type pageNumber struct {
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	asJSON := r.URL.Query().Get("format") == "json"
-	// fail answers a bad request as JSON or as the 400 page.
+	// fail answers a bad request as JSON or as the error page.
 	fail := func(code int, msg string) {
 		if asJSON {
 			s.jsonError(w, code, msg)
@@ -158,19 +158,22 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, s.msg("errors.bad_request"))
 		return
 	}
-	switch r.Form.Get("format") {
-	case "", "html":
-		asJSON = false
-	case "json":
-		asJSON = true
+	// format is json or the page; any other value is ignored.
+	asJSON = r.Form.Get("format") == "json"
+	if asJSON {
 		if !s.cfg.API.Enabled {
 			fail(http.StatusForbidden, s.msg("errors.api_disabled"))
 			return
 		}
-	default:
-		asJSON = false
-		fail(http.StatusBadRequest, s.msg("errors.bad_format"))
-		return
+		if keyInURL(r.URL) {
+			fail(http.StatusBadRequest, s.msg("errors.key_in_url"))
+			return
+		}
+		if !s.apiKeyOK(r) {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			fail(http.StatusUnauthorized, s.msg("errors.api_key"))
+			return
+		}
 	}
 	text := normalizeQuery(r.Form.Get("q"))
 	if text == "" {
@@ -183,16 +186,18 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	q := engine.Query{
 		Text:       text,
-		Category:   parseCategory(r.Form.Get("categories")),
+		Category:   parseCategories(r.Form.Get("categories")),
 		Page:       parsePage(r.Form.Get("pageno")),
-		SafeSearch: engine.SafeModerate,
+		SafeSearch: parseSafeSearch(r.Form.Get("safesearch"), engine.SafeModerate),
 	}
+	q.Language, q.Region = parseLanguage(r.Form.Get("language"))
+	opts := searchOptions{only: s.parseEngines(r.Form.Get("engines"))}
 	if asJSON {
-		s.searchJSON(w, r, q)
+		s.searchJSON(w, r, q, opts)
 		return
 	}
 
-	res, err := s.webSearch(r.Context(), q)
+	res, err := s.webSearch(r.Context(), q, opts)
 	if err != nil {
 		var none *errNoAnswer
 		if errors.As(err, &none) {
@@ -218,15 +223,6 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	v := buildResultsView(text, q.PageNumber(), res)
 	v.Notice = s.notice(res.Unresponsive)
 	s.render(w, "results.html", v)
-}
-
-// parseCategory reads SearXNG's categories parameter: images, or general
-// (web) for anything else. A list such as "general,images" is web.
-func parseCategory(v string) engine.Category {
-	if strings.TrimSpace(strings.ToLower(v)) == "images" {
-		return engine.Images
-	}
-	return engine.Web
 }
 
 // imagesSummary is the line above the image grid, such as "35 images
