@@ -4,6 +4,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
@@ -57,17 +58,17 @@ func (es *engineSet) takeToken(id string) bool {
 }
 
 // warm starts the background work of every engine that has some (an
-// engine.Warmer, such as Mojeek's handshake), each with its client. close
-// stops it. Only Serve calls this, so that tests never reach a live
-// engine.
-func (es *engineSet) warm() {
+// engine.Warmer, such as Mojeek's handshake), each with its client, logging
+// to log. close stops it. Only Serve calls this, so that tests never reach
+// a live engine.
+func (es *engineSet) warm(log *slog.Logger) {
 	for _, id := range es.order {
 		e, ok := es.registry.Get(id)
 		if !ok {
 			continue
 		}
 		if w, ok := e.(engine.Warmer); ok {
-			es.closers = append(es.closers, w.Warm(es.clients[id]))
+			es.closers = append(es.closers, w.Warm(es.clients[id], log))
 		}
 	}
 }

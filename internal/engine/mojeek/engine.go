@@ -5,6 +5,7 @@ package mojeek
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/gureetk/seekgo/internal/engine"
@@ -13,12 +14,19 @@ import (
 
 // Engine is Mojeek as an engine.Engine: web search, up to MaxPages pages.
 // Its searches carry the token of a background handshake. A search that
-// finds no token does not wait: it fails at once with
-// netx.ErrChallengeFailed, which lists Mojeek as unavailable for that
-// search, and the handshake runs on its own.
+// finds no token does not wait: it fails at once, which lists Mojeek as
+// unavailable for that search, and the handshake runs on its own. While
+// fewer than FailuresForCaptcha handshakes in a row have failed, the
+// failure is engine.ErrNotReady ("warming up"), which does not count
+// against Mojeek's health; from then on it is netx.ErrChallengeFailed, a
+// captcha.
 type Engine struct {
 	hs *netx.Handshake
 }
+
+// FailuresForCaptcha is how many failed handshakes in a row turn a search
+// without a token from warming up into a captcha.
+const FailuresForCaptcha = 3
 
 var (
 	_ engine.Engine = (*Engine)(nil)
@@ -41,8 +49,10 @@ func (*Engine) Info() engine.Info {
 }
 
 // Warm starts the handshake through c, so that a token is ready before
-// the first search. The returned function stops it.
-func (e *Engine) Warm(c netx.Client) (stop func()) {
+// the first search, and logs each handshake to log. The returned function
+// stops it.
+func (e *Engine) Warm(c netx.Client, log *slog.Logger) (stop func()) {
+	e.hs.SetLogger(log)
 	e.hs.Start(c)
 	return e.hs.Close
 }
@@ -59,10 +69,14 @@ func (e *Engine) Search(ctx context.Context, c netx.Client, q engine.Query) ([]e
 	}
 	tok, ok := e.hs.Token(c)
 	if !ok {
-		if err := e.hs.Err(); err != nil {
+		n, err := e.hs.Failures(), e.hs.Err()
+		switch {
+		case n >= FailuresForCaptcha:
 			return nil, fmt.Errorf("mojeek: no token (last handshake: %v): %w", err, netx.ErrChallengeFailed)
+		case err != nil:
+			return nil, fmt.Errorf("mojeek: no token yet (%d failed handshakes, last: %v): %w", n, err, engine.ErrNotReady)
 		}
-		return nil, fmt.Errorf("mojeek: no token yet: %w", netx.ErrChallengeFailed)
+		return nil, fmt.Errorf("mojeek: no token yet: %w", engine.ErrNotReady)
 	}
 	for k, v := range tok.Cookies {
 		req.Cookies[k] = v

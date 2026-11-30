@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gureetk/seekgo/internal/engine"
+	"github.com/gureetk/seekgo/internal/health"
 	"github.com/gureetk/seekgo/internal/netx"
 )
 
@@ -28,6 +29,8 @@ type fakeMojeek struct {
 	challenge []byte
 	// gate, when set, holds the challenge request until it is closed.
 	gate chan struct{}
+	// step, when set, holds each challenge request until it takes a value.
+	step chan struct{}
 	// verify answers the verify call.
 	verify func(r *netx.Request) *netx.Response
 	// search answers a search.
@@ -48,6 +51,13 @@ func (f *fakeMojeek) Do(ctx context.Context, r *netx.Request) (*netx.Response, e
 		if f.gate != nil {
 			select {
 			case <-f.gate:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if f.step != nil {
+			select {
+			case <-f.step:
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
@@ -140,7 +150,7 @@ func waitToken(t *testing.T, e *Engine, c netx.Client) {
 func TestSearchAfterHandshake(t *testing.T) {
 	f := &fakeMojeek{t: t, challenge: readFixture(t, "challenge_synthetic.json"), verify: verifyOK(t, syntheticCounter), search: resultsPage(t)}
 	e := New()
-	stop := e.Warm(f)
+	stop := e.Warm(f, nil)
 	defer stop()
 	waitToken(t, e, f)
 	got, err := e.Search(context.Background(), f, engine.Query{Text: "rust programming", Page: 2})
@@ -156,8 +166,9 @@ func TestSearchAfterHandshake(t *testing.T) {
 	}
 }
 
-// A search that finds no token fails at once with ErrChallengeFailed, and
-// the handshake runs once for all of them, in the background.
+// A search during the first handshake fails at once as warming up, which
+// health ignores, and the handshake runs once for all of them, in the
+// background.
 func TestSearchWithoutTokenDoesNotWait(t *testing.T) {
 	f := &fakeMojeek{t: t, challenge: cheapChallenge, gate: make(chan struct{}), verify: verifyOK(t, 0), search: resultsPage(t)}
 	e := New()
@@ -165,19 +176,25 @@ func TestSearchWithoutTokenDoesNotWait(t *testing.T) {
 	start := time.Now()
 	var wg sync.WaitGroup
 	var failed atomic.Int64
+	tr := health.New(health.DefaultRules(), time.Now)
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			res, err := e.Search(context.Background(), f, engine.Query{Text: "x"})
-			if errors.Is(err, netx.ErrChallengeFailed) && engine.Classify(res, err) == engine.Captcha {
+			o := engine.Classify(res, err)
+			if errors.Is(err, engine.ErrNotReady) && !errors.Is(err, netx.ErrChallengeFailed) && o == engine.NotReady {
 				failed.Add(1)
 			}
+			tr.Record(1, []health.Report{{Engine: Name, Outcome: o, Error: err.Error()}})
 		}()
 	}
 	wg.Wait()
 	if d := time.Since(start); d > time.Second || failed.Load() != 10 {
-		t.Errorf("%d of 10 searches failed at once, in %v", failed.Load(), d)
+		t.Errorf("%d of 10 searches warming up at once, in %v", failed.Load(), d)
+	}
+	if st := tr.Status(Name); st.State != health.Healthy || st.Searches != 0 || st.LastError != "" {
+		t.Errorf("health recorded the warm-up: %+v", st)
 	}
 	if n := len(f.sent(searchURL)); n != 0 {
 		t.Errorf("%d searches sent without a token", n)
@@ -192,8 +209,11 @@ func TestSearchWithoutTokenDoesNotWait(t *testing.T) {
 	}
 }
 
-// A failed handshake lists Mojeek as unavailable, with the reason.
-func TestSearchAfterFailedHandshake(t *testing.T) {
+// A failed handshake leaves Mojeek warming up, with the reason, until
+// FailuresForCaptcha handshakes in a row have failed; then a search
+// without a token is a captcha with the last error. The handshake is tried
+// again by itself; a search does not start one.
+func TestSearchAfterFailedHandshakes(t *testing.T) {
 	for name, verify := range map[string]func(*netx.Request) *netx.Response{
 		"rejected": func(r *netx.Request) *netx.Response {
 			return &netx.Response{StatusCode: 200, Body: []byte(`{"ok":true,"verified":false}`)}
@@ -205,22 +225,35 @@ func TestSearchAfterFailedHandshake(t *testing.T) {
 			return &netx.Response{StatusCode: 403, Body: readFixture(t, "web_none-failed.plain.html")}
 		},
 	} {
-		f := &fakeMojeek{t: t, challenge: cheapChallenge, verify: verify, search: resultsPage(t)}
+		f := &fakeMojeek{t: t, challenge: cheapChallenge, step: make(chan struct{}), verify: verify, search: resultsPage(t)}
 		e := New()
-		e.Warm(f)
-		deadline := time.Now().Add(10 * time.Second)
-		for e.hs.Err() == nil && time.Now().Before(deadline) {
-			time.Sleep(5 * time.Millisecond)
+		e.hs.SetRetry(time.Millisecond, time.Millisecond)
+		e.Warm(f, nil)
+		for n := 1; n <= FailuresForCaptcha; n++ {
+			f.step <- struct{}{} // let handshake n get its challenge
+			deadline := time.Now().Add(10 * time.Second)
+			for e.hs.Failures() < n && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			if got := e.hs.Failures(); got != n {
+				t.Fatalf("%s: %d failed handshakes, want %d", name, got, n)
+			}
+			res, err := e.Search(context.Background(), f, engine.Query{Text: "x"})
+			want, wantErr := engine.NotReady, engine.ErrNotReady
+			if n >= FailuresForCaptcha {
+				want, wantErr = engine.Captcha, netx.ErrChallengeFailed
+			}
+			if got := engine.Classify(res, err); got != want || !errors.Is(err, wantErr) || !strings.Contains(err.Error(), "last") {
+				t.Errorf("%s, after %d failures: %q, %v; want %q", name, n, got, err, want)
+			}
 		}
-		res, err := e.Search(context.Background(), f, engine.Query{Text: "x"})
-		if !errors.Is(err, netx.ErrChallengeFailed) || engine.Classify(res, err) != engine.Captcha {
-			t.Errorf("%s: %v", name, err)
-		}
-		// The next handshake waits; the search did not start one.
-		if n := len(f.sent(challengeURL)); n != 1 {
-			t.Errorf("%s: %d handshakes", name, n)
+		if n := len(f.sent(searchURL)); n != 0 {
+			t.Errorf("%s: %d searches sent without a token", name, n)
 		}
 		e.hs.Close()
+		if n := len(f.sent(challengeURL)); n != FailuresForCaptcha && n != FailuresForCaptcha+1 {
+			t.Errorf("%s: %d handshakes, want %d and the retry that Close stopped", name, n, FailuresForCaptcha)
+		}
 	}
 }
 
@@ -237,7 +270,7 @@ func TestSearchRejectedToken(t *testing.T) {
 		f := &fakeMojeek{t: t, challenge: cheapChallenge, verify: verifyOK(t, 0)}
 		f.search = func(r *netx.Request) *netx.Response { return tc.resp }
 		e := New()
-		e.Warm(f)
+		e.Warm(f, nil)
 		waitToken(t, e, f)
 		_, err := e.Search(context.Background(), f, engine.Query{Text: "x"})
 		if !errors.Is(err, tc.want) {

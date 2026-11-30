@@ -4,13 +4,16 @@ package search
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gureetk/seekgo/internal/engine"
 	"github.com/gureetk/seekgo/internal/engine/enginetest"
+	"github.com/gureetk/seekgo/internal/netx"
 )
 
 func TestSearcherMergesAndCaches(t *testing.T) {
@@ -61,6 +64,36 @@ func TestSearcherDoesNotCacheFailures(t *testing.T) {
 	s.Search(context.Background(), engines, q)
 	if ok.Calls.Load() != 2 || s.Cache.Len() != 0 {
 		t.Errorf("a search with an unresponsive engine was cached: %d calls, %d kept", ok.Calls.Load(), s.Cache.Len())
+	}
+}
+
+// warmingUp is an engine that is not ready yet, as Mojeek before its
+// first token.
+type warmingUp struct{ calls atomic.Int64 }
+
+func (*warmingUp) Info() engine.Info {
+	return engine.Info{ID: "warm", Name: "Warm", Categories: []engine.Category{engine.Web}}
+}
+
+func (w *warmingUp) Search(context.Context, netx.Client, engine.Query) ([]engine.Result, error) {
+	w.calls.Add(1)
+	return nil, fmt.Errorf("warm: no token yet: %w", engine.ErrNotReady)
+}
+
+// An engine that is warming up is listed as such, and the search is not
+// cached, so the next one asks it again.
+func TestSearcherDoesNotCacheWarmUp(t *testing.T) {
+	ok := enginetest.New(t, "ok", enginetest.Results("https://a.example/"))
+	warm := &warmingUp{}
+	s := &Searcher{FanOut: fanOut(t, 2*time.Second), Cache: NewCache[*Results](time.Hour, 10)}
+	engines := []engine.Engine{ok, warm}
+	res, _, _ := s.Search(context.Background(), engines, q)
+	if len(res.Results) != 1 || len(res.Unresponsive) != 1 || res.Unresponsive[0] != (Unresponsive{"warm", engine.NotReady}) {
+		t.Fatalf("%+v", res)
+	}
+	s.Search(context.Background(), engines, q)
+	if warm.calls.Load() != 2 || s.Cache.Len() != 0 {
+		t.Errorf("a search with an engine warming up was cached: %d calls, %d kept", warm.calls.Load(), s.Cache.Len())
 	}
 }
 

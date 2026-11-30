@@ -31,6 +31,10 @@ var (
 	// no-results marker. Return it as a *ParseError, which keeps a copy
 	// of the page.
 	ErrParse = errors.New("engine: page not understood")
+	// ErrNotReady means the engine was not asked because it is still
+	// preparing, such as Mojeek before its first token. It does not count
+	// against the engine's health.
+	ErrNotReady = errors.New("engine: warming up")
 )
 
 // MaxSavedBody is how much of a page a ParseError keeps.
@@ -115,6 +119,9 @@ const (
 	// token under outbound.rate. It was not asked, and it does not count
 	// against its health.
 	RateCapped Outcome = "rate capped"
+	// NotReady is an engine that returned ErrNotReady: it is still
+	// warming up, was not asked, and it does not count against its health.
+	NotReady Outcome = "warming up"
 )
 
 // Unresponsive reports an outcome that lists the engine as unresponsive.
@@ -137,6 +144,8 @@ func Classify(results []Result, err error) Outcome {
 		return NoResults
 	case errors.Is(err, ErrSkip):
 		return Skipped
+	case errors.Is(err, ErrNotReady):
+		return NotReady
 	case errors.Is(err, ErrCaptcha), errors.Is(err, netx.ErrChallengeFailed):
 		return Captcha
 	case errors.Is(err, ErrBlocked):

@@ -207,7 +207,7 @@ func (t *Tracker) get(id string) *record {
 
 // Record takes the reports of one real fan-out for this page: one for
 // each engine asked. An outcome that is neither a success nor a failure
-// (skipped, suspended, rate capped) is ignored.
+// (skipped, suspended, rate capped, warming up) is ignored.
 func (t *Tracker) Record(page int, reports []Report) {
 	now := t.now()
 	found := 0

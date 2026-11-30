@@ -6,6 +6,11 @@
 set -eux
 bin=$1
 
+# CI never talks to a search engine: every binary started here sends
+# engine requests to a proxy on a closed port, so Mojeek's handshake at
+# start fails at once. The service gets it from a drop-in below.
+export SEEKGO_OUTBOUND_PROXY=http://127.0.0.1:9
+
 healthy() {
 	i=0
 	while [ "$i" -lt 30 ]; do
@@ -24,9 +29,16 @@ sh deploy/install.sh "$bin"
 systemd-analyze verify /etc/systemd/system/seekgo.service
 systemctl is-enabled seekgo
 
+# Before the service first starts (see the top).
+mkdir -p /etc/systemd/system/seekgo.service.d
+printf '[Service]\nEnvironment=SEEKGO_OUTBOUND_PROXY=%s\n' "$SEEKGO_OUTBOUND_PROXY" \
+	>/etc/systemd/system/seekgo.service.d/ci-no-network.conf
+systemctl daemon-reload
+
 systemctl start seekgo
 healthy
 test "$(ps -o user= -C seekgo)" = seekgo
+tr '\0' '\n' <"/proc/$(systemctl show -p MainPID --value seekgo)/environ" | grep -qx "SEEKGO_OUTBOUND_PROXY=$SEEKGO_OUTBOUND_PROXY"
 
 pid1=$(systemctl show -p MainPID --value seekgo)
 systemctl restart seekgo

@@ -152,7 +152,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		MaxHeaderBytes:    64 << 10,
 		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
 	}
-	s.engines.warm()
+	s.engines.warm(s.log)
 	defer s.engines.close()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
