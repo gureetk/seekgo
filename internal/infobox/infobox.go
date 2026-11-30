@@ -53,5 +53,8 @@ func Local(query string) *Box {
 	if b, ok := Calculate(query); ok {
 		return b
 	}
+	if b, ok := Convert(query); ok {
+		return b
+	}
 	return nil
 }

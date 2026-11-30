@@ -61,6 +61,35 @@ func TestSearchCalculatorBox(t *testing.T) {
 	}
 }
 
+func TestSearchUnitsBox(t *testing.T) {
+	s := infoboxServer(t, false)
+	body := searchBody(t, s, "12 km to miles", "")
+	for _, want := range []string{
+		`<aside class="infobox" aria-label="Infobox">`,
+		"<h2>Unit converter</h2>",
+		`<p class="answer">12 km = 7.456454307 mi</p>`,
+		"<dt>1 km</dt><dd>0.6213711922 mi</dd>",
+		`<article class="result">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	for _, bad := range []string{`class="source"`, `class="more"`, "<img"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("the units box has %q", bad)
+		}
+	}
+	// A temperature has no unit rate to list.
+	if body := searchBody(t, s, "20 c in f", ""); !strings.Contains(body, `<p class="answer">20 °C = 68 °F</p>`) || strings.Contains(body, "<dl>") {
+		t.Errorf("temperature page:\n%s", body)
+	}
+	// Units after the calculator: a calculation is not read as a conversion.
+	if body := searchBody(t, s, "2+2", ""); strings.Contains(body, "Unit converter") {
+		t.Error("a calculation got the unit converter")
+	}
+}
+
 func TestSearchCalculatorBoxIsEscaped(t *testing.T) {
 	s := infoboxServer(t, false)
 	body := searchBody(t, s, "sqrt(16) * 2", "")
@@ -79,6 +108,9 @@ func TestSearchNoBox(t *testing.T) {
 		"deep brackets":   strings.Repeat("(", 60) + "1+1" + strings.Repeat(")", 60),
 		"outside domain":  "sqrt(-1)",
 		"not an equation": "2+",
+		"other kinds":     "12 km to kg",
+		"unknown units":   "12 foo to bar",
+		"below zero":      "-500 c to k",
 	} {
 		body := searchBody(t, s, q, "")
 		if strings.Contains(body, `class="infobox"`) {
@@ -129,7 +161,18 @@ func TestJSONInfobox(t *testing.T) {
 		t.Error("img_src is present with no image")
 	}
 
-	for _, q := range []string{"rust", "9^9^9^9"} {
+	var units jsonResponse
+	getJSON(t, s.Handler(), "/search?q=12+km+to+miles&format=json", &units)
+	wantUnits := []jsonInfobox{{
+		Infobox: "Unit converter", Content: "12 km = 7.456454307 mi",
+		URLs: []jsonInfoURL{}, Attributes: []jsonAttribute{{Label: "1 km", Value: "0.6213711922 mi"}}, RelatedTopics: []any{},
+		Engine: "units", Engines: []string{"units"},
+	}}
+	if !reflect.DeepEqual(units.Infoboxes, wantUnits) {
+		t.Errorf("units infoboxes %+v, want %+v", units.Infoboxes, wantUnits)
+	}
+
+	for _, q := range []string{"rust", "9^9^9^9", "12 km to kg"} {
 		var none jsonResponse
 		w := getJSON(t, s.Handler(), "/search?q="+url.QueryEscape(q)+"&format=json", &none)
 		if none.Infoboxes == nil || len(none.Infoboxes) != 0 || !strings.Contains(w.Body.String(), `"infoboxes":[]`) {

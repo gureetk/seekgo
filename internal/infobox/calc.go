@@ -417,10 +417,13 @@ func render(toks []token) string {
 	return b.String()
 }
 
-// formatNumber shows v with at most 12 significant digits and no trailing
+// formatNumber shows a calculation's result: see formatSig.
+func formatNumber(v float64) string { return formatSig(v, 12) }
+
+// formatSig shows v with at most digits significant digits and no trailing
 // zeros, so that 0.1+0.2 reads 0.3. Whole numbers below 1e15 and numbers
 // down to 1e-9 are written out; the rest use an exponent.
-func formatNumber(v float64) string {
+func formatSig(v float64, digits int) string {
 	if v == 0 {
 		return "0"
 	}
@@ -428,7 +431,7 @@ func formatNumber(v float64) string {
 	if v == math.Trunc(v) && av < 1e15 {
 		return strconv.FormatFloat(v, 'f', 0, 64)
 	}
-	s := strconv.FormatFloat(v, 'g', 12, 64)
+	s := strconv.FormatFloat(v, 'g', digits, 64)
 	if strings.ContainsRune(s, 'e') && av >= 1e-9 && av < 1e15 {
 		if rounded, err := strconv.ParseFloat(s, 64); err == nil {
 			s = strconv.FormatFloat(rounded, 'f', -1, 64)

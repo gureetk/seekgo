@@ -218,8 +218,21 @@ constants `pi` and `e`. Angles are in radians, `^` groups from the right
 code. A query of more than 200 characters, brackets or powers nested more
 than 50 deep, a division by zero, a result outside a function's domain
 and a result too large to hold all get no box, and so does anything that
-is not an expression. A query that looks like arithmetic is never sent to
-Wikipedia.
+is not an expression. A query that looks like arithmetic or a conversion
+is never sent to Wikipedia, even when it gets no box.
+
+**Units.** A query such as `12 km to miles`, `20 c in f` or `5 ft as cm`: a
+number and a unit, then `to`, `in`, `into` or `as`, then another unit of
+the same kind. The number can be left out for 1 (`km to miles`). It knows
+length (mm, cm, m, km, in, ft, yd, mi, nmi), mass (mg, g, kg, t, oz, lb,
+st), volume (ml, l, tsp, tbsp, fl oz, cup, pt, qt, gal), time (ms, s, min,
+h, d, wk), data size (bit, B, kB to PB in powers of 1000, KiB to PiB in
+powers of 1024, kbit, Mbit, Gbit) and temperature (°C, °F, K), under their
+usual long and short names. Names are matched in lower case, so `mb` is
+megabytes. Volumes are US customary. Months, years and tons are left out:
+their size is not one number. Temperatures go through kelvin, and one
+below absolute zero gets no box. The answer shows 10 significant digits,
+with the rate for one unit beneath it.
 
 In the JSON API, `infoboxes` holds the box in SearXNG's shape: `infobox`
 (the title), `id` (the source page), `content`, `img_src`, `urls`,
