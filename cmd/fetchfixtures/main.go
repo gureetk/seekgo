@@ -121,12 +121,12 @@ func web(fn func(engine.Query) (*netx.Request, error), page int, none bool) func
 	}
 }
 
-func images(fn func(engine.Query) (*netx.Request, error), none bool) func(q, n string) (*netx.Request, error) {
+func images(fn func(engine.Query) (*netx.Request, error), page int, none bool) func(q, n string) (*netx.Request, error) {
 	return func(q, n string) (*netx.Request, error) {
 		if none {
 			q = n
 		}
-		return fn(query(q, engine.Images, 1))
+		return fn(query(q, engine.Images, page))
 	}
 }
 
@@ -154,14 +154,19 @@ var (
 var targets = []target{
 	{engine: bing.Name, label: "bing web", file: "bing_web.html", probe: true, build: web(bing.BuildRequest, 1, false), mode: plainMode, markers: bingWeb},
 	{engine: bing.Name, file: "bing_web_none.html", build: web(bing.BuildRequest, 1, true), mode: plainMode, markers: bingWeb},
-	{engine: bing.Name, label: "bing images", file: "bing_images.html", probe: true, build: images(bing.BuildRequest, false), mode: plainMode, markers: bingImages},
+	{engine: bing.Name, label: "bing images", file: "bing_images.html", probe: true, build: images(bing.BuildRequest, 1, false), mode: plainMode, markers: bingImages},
+	// Bing images page 2, and the no-results query, which Bing still
+	// answered with images. Bing web has no page 2 target: the engine asks
+	// for page 1 only, so its BuildRequest builds no such request.
+	{engine: bing.Name, file: "bing_images_p2.html", build: images(bing.BuildRequest, 2, false), mode: plainMode, markers: bingImages},
+	{engine: bing.Name, file: "bing_images_none.html", build: images(bing.BuildRequest, 1, true), mode: plainMode, markers: bingImages},
 
 	{engine: duckduckgo.Name, label: "duckduckgo web", file: "duckduckgo_web.html", probe: true, build: web(duckduckgo.BuildRequest, 1, false), mode: plainMode, markers: ddgWeb},
 	{engine: duckduckgo.Name, file: "duckduckgo_web_none.html", build: web(duckduckgo.BuildRequest, 1, true), mode: plainMode, markers: ddgWeb},
 
 	// Brave serves images only, on the plain client, as seekgo asks them.
-	{engine: brave.Name, label: "brave images", file: "brave_images.html", probe: true, build: images(brave.BuildRequest, false), mode: plainMode, markers: braveImages},
-	{engine: brave.Name, file: "brave_images_none.html", build: images(brave.BuildRequest, true), mode: plainMode, markers: braveImages},
+	{engine: brave.Name, label: "brave images", file: "brave_images.html", probe: true, build: images(brave.BuildRequest, 1, false), mode: plainMode, markers: braveImages},
+	{engine: brave.Name, file: "brave_images_none.html", build: images(brave.BuildRequest, 1, true), mode: plainMode, markers: braveImages},
 
 	{engine: mojeek.Name, label: "mojeek challenge", file: mojeekChallengeFile, probe: true, probeOnly: true, mode: plainMode,
 		build:   func(_, _ string) (*netx.Request, error) { return mojeek.ChallengeRequest(), nil },
