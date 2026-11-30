@@ -91,6 +91,66 @@ prefix 2A02:1234:5678:9ABC:/64 noted; neighbour 81.2.69.1`
 		"prefix 2001:db8::1/64", "neighbour 203.0.113.1")
 }
 
+// The text of the host's /64 goes wherever it stands: after "ip:", glued
+// to a letter or to a digit on either side, in either case, and with or
+// without the rest of an address. What stands before it stays.
+func TestHostPrefixWhereverItStands(t *testing.T) {
+	opts := Options{HostIPs: []netip.Addr{netip.MustParseAddr("2a02:1234:5678:9abc::42")}}
+	for in, want := range map[string]string{
+		// after a colon
+		`ip:2a02:1234:5678:9abc::42 end`:   `ip:2001:db8::1 end`,
+		`{ip:2A02:1234:5678:9ABC:1:2:3:4}`: `{ip:2001:db8::1}`,
+		`"addr":"::2a02:1234:5678:9abc:7"`: `"addr":"::2001:db8::1"`,
+		// glued to a letter
+		`f2a02:1234:5678:9abc::1`:           `f2001:db8::1`,
+		`x2a02:1234:5678:9abc:1 and more`:   `x2001:db8::1 and more`,
+		`node-2a02:1234:5678:9abcd.example`: `node-2001:db8::1.example`,
+		`2a02:1234:5678:9abcx`:              `2001:db8::1x`,
+		// glued to a digit
+		`00002a02:1234:5678:9abc`:  `00002001:db8::1`,
+		`72a02:1234:5678:9abc::42`: `72001:db8::1`,
+		`2a02:1234:5678:9abc7`:     `2001:db8::1`,
+		// the prefix alone, and as a whole token as before
+		`"prefix":"2a02:1234:5678:9abc"`:                    `"prefix":"2001:db8::1"`,
+		`route 2a02:1234:5678:9abc/64 via x`:                `route 2001:db8::1/64 via x`,
+		`[2a02:1234:5678:9abc::]:443`:                       `[2001:db8::1]:443`,
+		`two: 2a02:1234:5678:9abc:: 02a02:1234:5678:9abc:1`: `two: 2001:db8::1 02001:db8::1`,
+		// not the host's /64: one hex digit short of its fourth group
+		`2a02:1234:5678:9ab and 2a02:1234:5678:9ab/64`: `2a02:1234:5678:9ab and 2a02:1234:5678:9ab/64`,
+	} {
+		out := run(t, opts, nil, Page{Name: "prefix", Body: []byte(in)})[0]
+		if out != want {
+			t.Errorf("%s\n got %s\nwant %s", in, out, want)
+		}
+		if strings.Contains(strings.ToLower(out), "2a02:1234:5678:9abc") {
+			t.Errorf("%s: the scrubbed text still holds the prefix: %s", in, out)
+		}
+	}
+
+	// Inside a longer run of groups the result is whatever the address
+	// rule makes of it, but never the prefix.
+	for _, in := range []string{
+		`1:2:3:2a02:1234:5678:9abc`, `2a02:1234:5678:9abc:2a02:1234:5678:9abc`,
+		`2A02:1234:5678:9aBc2a02:1234:5678:9abc`, `2a02:1234:5678:2a02:1234:5678:9abc:1`,
+	} {
+		out := run(t, opts, nil, Page{Name: "prefix", Body: []byte(in)})[0]
+		if strings.Contains(strings.ToLower(out), "2a02:1234:5678:9abc") {
+			t.Errorf("%s: the scrubbed text still holds the prefix: %s", in, out)
+		}
+	}
+
+	// Check refuses the prefix wherever it stands, too.
+	s := New(opts)
+	for _, left := range []string{`ip:2a02:1234:5678:9abc::42`, `00002a02:1234:5678:9abc`, `f2A02:1234:5678:9ABC`, `"p":"2a02:1234:5678:9abc"`} {
+		if err := s.Check(Page{Name: "x"}, []byte(left)); err == nil || !strings.Contains(err.Error(), "host address form") {
+			t.Errorf("Check(%s) = %v, want a host address form", left, err)
+		}
+	}
+	if err := s.Check(Page{Name: "x"}, []byte(`2a02:1234:5678:9ab and 2001:db8::1`)); err != nil {
+		t.Errorf("Check refuses text without the prefix: %v", err)
+	}
+}
+
 func TestCookieValues(t *testing.T) {
 	cookies := []string{
 		"8F3E2A1B0C9D4E5F6A7B8C9D0E1F2A3B",   // whole value, 32 chars

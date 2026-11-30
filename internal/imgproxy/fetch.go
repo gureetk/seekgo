@@ -22,8 +22,11 @@ import (
 
 // The fetch limits, from the plan's image proxy design.
 const (
-	FetchTimeout  = 10 * time.Second // whole fetch, redirects included
-	MaxBodyBytes  = 5 << 20          // after any transfer decoding
+	FetchTimeout = 10 * time.Second // whole fetch, redirects included
+	// MaxBodyBytes is the largest picture, after any transfer decoding.
+	// Only thumbnails pass through the proxy, and a fetch holds its
+	// whole picture in memory: 2 MB, where the first design had 5.
+	MaxBodyBytes  = 2 << 20
 	MaxRedirects  = 3
 	MaxConcurrent = 8 // fetches at a time
 	// MaxPerHost is fetches at a time to one host name: 6, what a

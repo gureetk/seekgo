@@ -52,8 +52,9 @@ const (
 // Options configure a Scrubber.
 type Options struct {
 	// HostIPs are the host's own public addresses. Besides every public
-	// address, which is always replaced, the /64 prefix of an IPv6 one and
-	// the dashed spelling of an IPv4 one (and of its /24) are replaced.
+	// address, which is always replaced, the /64 prefix of an IPv6 one is
+	// replaced wherever its text stands, and so is the dashed spelling of
+	// an IPv4 one (and of its /24).
 	HostIPs []netip.Addr
 	// Hide lists extra words to blank in every page, such as a city or a
 	// provider name.
@@ -864,7 +865,8 @@ func replaceIPs(s string) string {
 
 // hostForms are the spellings of the host's addresses that the general
 // rule does not catch: the dashed IPv4 address, its /24 in dashed form,
-// and the /64 prefix of an IPv6 address.
+// and the /64 prefix of an IPv6 address, which is its first four groups
+// as text.
 func (s *Scrubber) hostForms() []string {
 	var out []string
 	for _, a := range s.opts.HostIPs {
@@ -875,7 +877,7 @@ func (s *Scrubber) hostForms() []string {
 			out = append(out, fmt.Sprintf("%d-%d-%d-", b[0], b[1], b[2]))
 		case a.Is6():
 			b := a.As16()
-			out = append(out, fmt.Sprintf("%x:%x:%x:%x:",
+			out = append(out, fmt.Sprintf("%x:%x:%x:%x",
 				uint16(b[0])<<8|uint16(b[1]), uint16(b[2])<<8|uint16(b[3]),
 				uint16(b[4])<<8|uint16(b[5]), uint16(b[6])<<8|uint16(b[7])))
 		}
@@ -883,9 +885,15 @@ func (s *Scrubber) hostForms() []string {
 	return out
 }
 
-// hostFormSpans finds whole tokens that start with one of the host forms:
-// a dashed IPv4 address in the host's /24, or anything in its /64. Each
-// span comes with its replacement.
+// hostFormSpans finds the host forms, each with its replacement.
+//
+// A dashed IPv4 address in the host's /24 counts as a whole token: after
+// another digit it is another number. The text of the host's /64 counts
+// wherever it stands, in either case, also right after a hex digit or a
+// colon, as in ip:2a02:…, and with or without more of the address after
+// it. That masks too much now and then, which costs nothing; missing the
+// host's address would. The span runs on to the end of the hex digits and
+// colons after it, and what stands before it stays.
 func (s *Scrubber) hostFormSpans(body string) (spans []span, repl []string) {
 	for _, h := range s.hostForms() {
 		dashed := strings.HasSuffix(h, "-")
@@ -901,9 +909,6 @@ func (s *Scrubber) hostFormSpans(body string) (spans []span, repl []string) {
 				}
 				spans, repl = append(spans, span{m[0], end}), append(repl, "203-0-113-1")
 			} else {
-				if m[0] > 0 && isHexOrColon(body[m[0]-1]) {
-					continue
-				}
 				for end < len(body) && isHexOrColon(body[end]) {
 					end++
 				}

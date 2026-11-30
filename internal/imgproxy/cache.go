@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -225,13 +226,13 @@ func (c *Cache) Put(target string, img *Image) {
 	if c == nil {
 		return
 	}
-	data := encodeEntry(img)
-	if int64(len(data)) > c.maxBytes {
+	size := entrySize(img)
+	if size > c.maxBytes {
 		return
 	}
 	key := cacheKey(target)
 	now := c.now()
-	tmp, err := c.writeTemp(key, data, now)
+	tmp, err := c.writeTemp(key, img, now)
 	if err != nil {
 		c.warn("image cache write failed; serving without caching", err)
 		return
@@ -241,7 +242,7 @@ func (c *Cache) Put(target string, img *Image) {
 		os.Remove(tmp)
 	} else {
 		c.dropLocked(key)
-		c.addLocked(key, int64(len(data)), now)
+		c.addLocked(key, size, now)
 		if eerr := c.evictLocked(); eerr != nil {
 			c.mu.Unlock()
 			c.warn("image cache eviction failed", eerr)
@@ -254,10 +255,12 @@ func (c *Cache) Put(target string, img *Image) {
 	}
 }
 
-// writeTemp writes data to a temporary file beside key's file, with its
-// time set to now, and returns the temporary file's path. Put renames it
-// into place under the lock.
-func (c *Cache) writeTemp(key string, data []byte, now time.Time) (string, error) {
+// writeTemp writes img's entry to a temporary file beside key's file, with
+// its time set to now, and returns the temporary file's path. Put renames
+// it into place under the lock. The type line and the image are written
+// one after the other: joining them first would copy the whole image, for
+// each fetch that is being cached at that moment.
+func (c *Cache) writeTemp(key string, img *Image, now time.Time) (string, error) {
 	dir := filepath.Dir(c.path(key))
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
@@ -267,7 +270,10 @@ func (c *Cache) writeTemp(key string, data []byte, now time.Time) (string, error
 		return "", err
 	}
 	tmp := f.Name()
-	_, werr := f.Write(data)
+	_, werr := io.WriteString(f, img.ContentType+"\n")
+	if werr == nil {
+		_, werr = f.Write(img.Body)
+	}
 	cerr := f.Close()
 	if err := errors.Join(werr, cerr); err != nil {
 		os.Remove(tmp)
@@ -359,12 +365,9 @@ func (c *Cache) Size() (n int, total int64) {
 	return len(c.entries), c.total
 }
 
-func encodeEntry(img *Image) []byte {
-	out := make([]byte, 0, len(img.ContentType)+1+len(img.Body))
-	out = append(out, img.ContentType...)
-	out = append(out, '\n')
-	return append(out, img.Body...)
-}
+// entrySize is the size of img's cache file: its Content-Type, a newline,
+// then the image.
+func entrySize(img *Image) int64 { return int64(len(img.ContentType)) + 1 + int64(len(img.Body)) }
 
 // decodeEntry reads a cache file back, with the same type and first-byte
 // checks as a fetch, so a damaged or planted file is never served.

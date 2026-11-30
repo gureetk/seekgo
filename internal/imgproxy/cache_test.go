@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -73,16 +74,41 @@ func TestCacheRoundTrip(t *testing.T) {
 	// The file is named by the SHA-256 of the URL, under the img
 	// subdirectory, sharded by its first two hex digits.
 	key := cacheKey(target)
-	if _, err := os.Stat(filepath.Join(dir, "img", key[:2], key)); err != nil {
+	file, err := os.ReadFile(filepath.Join(dir, "img", key[:2], key))
+	if err != nil {
 		t.Errorf("cache file: %v", err)
 	}
-	if n, size := c.Size(); n != 1 || size != int64(len(encodeEntry(want))) {
+	// It holds the type, a newline, then the image, and nothing else.
+	if !bytes.Equal(file, encodeEntry(want)) || !bytes.HasPrefix(file, []byte(want.ContentType+"\n")) {
+		t.Errorf("cache file is %d bytes, starting %q; want %d bytes", len(file), file[:min(len(file), 16)], len(encodeEntry(want)))
+	}
+	if n, size := c.Size(); n != 1 || size != int64(len(encodeEntry(want))) || size != entrySize(want) {
 		t.Errorf("Size = %d, %d", n, size)
 	}
 	// Overwriting one key does not count it twice.
 	c.Put(target, image(700, 2))
 	if n, size := c.Size(); n != 1 || size != int64(len(encodeEntry(image(700, 2)))) {
 		t.Errorf("after overwrite: Size = %d, %d", n, size)
+	}
+}
+
+// Put writes the image as it is, without joining it to its type line in
+// a second buffer first: with several fetches being cached at once, that
+// copy doubled what the proxy held.
+func TestCachePutDoesNotCopyTheImage(t *testing.T) {
+	c := openTestCache(t, t.TempDir(), nil)
+	img := image(1<<20, 3)
+	c.Put("https://img.example/warm-up", image(1<<20, 4)) // directories, the index
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	c.Put("https://img.example/large", img)
+	runtime.ReadMemStats(&after)
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > uint64(len(img.Body))/4 {
+		t.Errorf("Put allocated %d bytes for an image of %d", grew, len(img.Body))
+	}
+	got, ok := c.Get("https://img.example/large")
+	if !ok || got.ContentType != img.ContentType || !bytes.Equal(got.Body, img.Body) {
+		t.Fatal("the image did not come back whole")
 	}
 }
 
