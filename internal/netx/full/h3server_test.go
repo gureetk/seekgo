@@ -53,6 +53,9 @@ func startH3(t *testing.T, cert tls.Certificate) string {
 			MinVersion:   tls.VersionTLS13,
 		},
 		MaxIdleTimeout: 30 * time.Second,
+		// x/net's default is 10 s. The tests' first request waits
+		// firstH3Deadline, so the server waits at least as long.
+		HandshakeTimeout: 30 * time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)

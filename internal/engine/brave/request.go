@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package brave is the Brave Search engine: web results (up to 9 pages)
-// and images (no paging). Its web results came back only to a
-// Chrome-imitating client over HTTP/3, so it uses the full client mode
-// with HTTP/3, which cannot go through a proxy.
+// Package brave is the Brave Search engine, for images (no paging, M10).
+//
+// Brave web is not in this version. Since 2026-11-11 Brave encrypts every
+// web result link: a page fetched by a program holds only /go/v1/<token>
+// redirects, and a browser asks Brave for a key to each link. The web
+// request below stays for a later look, with the payload parser.
 package brave
 
 import (
@@ -19,10 +21,12 @@ import (
 // Name is the engine's config name.
 const Name = "brave"
 
-// Mode and HTTP3 are the client Brave uses.
+// Mode and HTTP3 are the client Brave uses: the plain one, without
+// HTTP/3, like the other engines. Its image results came back with real
+// addresses.
 const (
-	Mode  = netx.ModeFull
-	HTTP3 = true
+	Mode  = netx.ModePlain
+	HTTP3 = false
 )
 
 // MaxWebPages is the last web page asked for. SearXNG tested 9; further

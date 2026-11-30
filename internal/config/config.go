@@ -210,8 +210,11 @@ func Defaults() *Config {
 			Rate:   "20/m",
 		},
 		Engines: map[string]EngineConfig{
-			"bing":       {Enabled: true, Weight: 1.0},
-			"brave":      {Enabled: true, Weight: 1.0, Client: "full", HTTP3: true},
+			"bing": {Enabled: true, Weight: 1.0},
+			// Brave is for image search only (M10), on the plain client.
+			// Brave web is not in this version: its result links are
+			// encrypted per request.
+			"brave":      {Enabled: true, Weight: 1.0},
 			"duckduckgo": {Enabled: true, Weight: 0.5},
 			"mojeek":     {Enabled: true, Weight: 1.0},
 		},

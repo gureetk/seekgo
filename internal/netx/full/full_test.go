@@ -270,6 +270,42 @@ func do(t *testing.T, c *Client, r *netx.Request) *netx.Response {
 	return resp
 }
 
+// firstH3Deadline is how long a test waits for the first answer from its
+// own HTTP/3 server, longer than do's 10 s for a slow handshake on a
+// loaded runner.
+const firstH3Deadline = 20 * time.Second
+
+// firstH3 makes a test's first request to its own HTTP/3 server on a new
+// client, and retries it once on another new client. It returns the client
+// that answered, for the test's later requests.
+//
+// On a loaded CI runner the first QUIC handshake with the test's server
+// (golang.org/x/net/quic) sometimes never completes. Reproduced locally
+// with the CPUs kept busy (2 runs in 40): the client resends its Initial
+// packets after about 9 ms, before the server's answer arrives; the server
+// then drops every Handshake packet the client sends as undecryptable,
+// while the client counts the connection as up and waits for the answer
+// to its request. Waiting 40 s did not help, so the retry opens a new
+// connection. Only the test's own deadlines change: the client's
+// timeouts are the product's.
+func firstH3(t *testing.T, r *netx.Request) (*Client, *netx.Response) {
+	t.Helper()
+	var err error
+	for attempt := 1; attempt <= 2; attempt++ {
+		c := newClient(t, netx.Options{}, true)
+		ctx, cancel := context.WithTimeout(context.Background(), firstH3Deadline)
+		var resp *netx.Response
+		resp, err = c.Do(ctx, r)
+		cancel()
+		if err == nil {
+			return c, resp
+		}
+		t.Logf("%s, attempt %d: %v", r.URL, attempt, err)
+	}
+	t.Fatalf("%s: no answer in 2 attempts: %v", r.URL, err)
+	return nil, nil
+}
+
 func TestFullHTTP2ProfileHeadersAndCookies(t *testing.T) {
 	base := startH2(t, sysCA.leafTLS)
 	c := newClient(t, netx.Options{UserAgent: "ignored/1"}, false)
@@ -311,8 +347,7 @@ func TestFullHTTP2ProfileHeadersAndCookies(t *testing.T) {
 
 func TestFullHTTP3(t *testing.T) {
 	base := startH3(t, sysCA.leafTLS)
-	c := newClient(t, netx.Options{}, true)
-	resp := do(t, c, &netx.Request{URL: base + "/", Cookies: map[string]string{"ui_lang": "en-us"}})
+	c, resp := firstH3(t, &netx.Request{URL: base + "/", Cookies: map[string]string{"ui_lang": "en-us"}})
 	if resp.Proto != "HTTP/3.0" || !strings.Contains(string(resp.Body), "proto=HTTP/3.0") {
 		t.Fatalf("proto %q, body:\n%s", resp.Proto, resp.Body)
 	}
@@ -446,7 +481,10 @@ func TestFullBodyCap(t *testing.T) {
 			} else {
 				base = startH2(t, sysCA.leafTLS)
 			}
-			c := newClient(t, netx.Options{}, h3)
+			var c *Client
+			if !h3 {
+				c = newClient(t, netx.Options{}, h3)
+			}
 			// Over HTTP/3 the bodies at the cap are sent gzipped, and the
 			// plain one is kept under one QUIC flow-control window
 			// (512 KiB). azuretls-client's Chrome profile advertises 6 MiB
@@ -457,7 +495,8 @@ func TestFullBodyCap(t *testing.T) {
 			enc := ""
 			if h3 {
 				enc = "gzip=1&"
-				resp := do(t, c, &netx.Request{URL: base + "/size?n=" + strconv.Itoa(256<<10)})
+				var resp *netx.Response
+				c, resp = firstH3(t, &netx.Request{URL: base + "/size?n=" + strconv.Itoa(256<<10)})
 				if len(resp.Body) != 256<<10 {
 					t.Errorf("256 KiB plain body: %d bytes", len(resp.Body))
 				}

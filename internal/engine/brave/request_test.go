@@ -26,8 +26,8 @@ func TestWebRequest(t *testing.T) {
 	if _, err := BuildRequest(engine.Query{Text: "x", Page: 10}); !errors.Is(err, engine.ErrSkip) {
 		t.Errorf("page 10: %v", err)
 	}
-	if Mode != "full" || !HTTP3 {
-		t.Error("Brave must use the full mode over HTTP/3")
+	if Mode != "plain" || HTTP3 {
+		t.Error("Brave uses the plain client without HTTP/3")
 	}
 }
 

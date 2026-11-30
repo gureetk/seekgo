@@ -347,7 +347,7 @@ func TestBuildEngines(t *testing.T) {
 
 	cfg.Engines["bing"] = config.EngineConfig{Enabled: true, Weight: 1, Client: "full"}
 	if _, err := buildEngines(cfg); err == nil || !strings.Contains(err.Error(), "full") {
-		t.Errorf("bing on the full client: %v, want an error until the full mode is linked", err)
+		t.Errorf("bing on the full client: %v, want an error: seekgo does not link the full mode", err)
 	}
 
 	cfg.Engines["bing"] = config.EngineConfig{Enabled: false, Weight: 1}

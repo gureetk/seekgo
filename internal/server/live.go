@@ -121,16 +121,17 @@ func buildEngines(cfg *config.Config) (*engineSet, error) {
 }
 
 // newClient returns a client in mode, and a function that closes it or
-// nil. The seekgo binary does not link the full mode yet (CI checks
-// that): it comes with Brave, the engine that needs it. Until then an
-// engine set to full is a startup error.
+// nil. No engine in this version needs the full mode (Brave web, which
+// did, is left out), so the seekgo binary does not link it (CI checks
+// that) and an engine set to full is a startup error. fetchfixtures still
+// has it, for probing.
 func newClient(mode string, _ bool, opts netx.Options) (netx.Client, func(), error) {
 	switch mode {
 	case netx.ModePlain:
 		c, err := netx.NewPlain(opts)
 		return c, nil, err
 	case netx.ModeFull:
-		return nil, nil, fmt.Errorf("client mode full is not in this build yet; use plain")
+		return nil, nil, fmt.Errorf("client mode full is not in this build; use plain")
 	}
 	return nil, nil, fmt.Errorf("unknown client mode %q", mode)
 }

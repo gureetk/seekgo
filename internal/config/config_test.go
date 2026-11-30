@@ -30,9 +30,7 @@ rate = "20/m"               # per engine, burst 5
 
 [engines.brave]
 enabled = true
-weight = 1.0
-client = "full"             # Brave answers only a Chrome-like client over HTTP/3
-http3 = true
+weight = 1.0                # images only
 
 [engines.duckduckgo]
 weight = 0.5                # largely Bing-sourced, so it counts for half
@@ -151,7 +149,7 @@ weight = 2.0
 		t.Errorf("other [search] keys lost their defaults: %+v", cfg.Search)
 	}
 	b := cfg.Engines["brave"]
-	if b.Weight != 2.0 || b.Client != "full" || !b.HTTP3 || !b.Enabled {
+	if b.Weight != 2.0 || b.Client != "" || b.HTTP3 || !b.Enabled {
 		t.Errorf("brave = %+v, want weight 2 and the other defaults", b)
 	}
 	if cfg.Engines["duckduckgo"].Weight != 0.5 {

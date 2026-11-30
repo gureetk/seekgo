@@ -158,9 +158,11 @@ is left out of a search and listed as `rate capped` until a token comes
 back. That is not an error and does not count against its health.
 Searches answered from the cache take no token.
 
-Engines can go through a proxy (HTTP or SOCKS5), except an engine on
-HTTP/3, which is Brave: HTTP/3 runs over UDP, which an HTTP proxy cannot
-carry, and SOCKS5 UDP is not supported.
+Engines can go through a proxy (HTTP or SOCKS5).
+
+Brave web search is not in this version, because since 2026-11-11 Brave
+encrypts every web result link and a page fetched by a program holds no
+real addresses; Brave is kept for image search.
 
 An engine that answers with a captcha, a block (403) or a rate limit (429)
 is suspended at once; timeouts, 5xx answers, connection errors, other 4xx
