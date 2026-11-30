@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The rules added by the M8 brief (step 0). Every page here is made up.
@@ -141,7 +142,7 @@ func TestOpaqueKinds(t *testing.T) {
 	body := `<img data-src="` + r1 + `"><script>token:"` + r2 + `",token: '` + r1 + `';</script>
 <p>` + r2 + `</p><p>` + Mask(r1) + `</p><p>` + strings.Repeat("ab12", 12) + `</p>
 <p>abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ</p><p>q8ZtR2vLm5XwB7nKp3YcH9sJd4FgT6aE1uQoW0i</p>`
-	got := OpaqueKinds([]byte(body))
+	got := OpaqueKinds([]byte(body), time.Time{})
 	var s []string
 	for _, k := range got {
 		s = append(s, k.String())
@@ -149,21 +150,22 @@ func TestOpaqueKinds(t *testing.T) {
 	if want := "2x token, 1x ?, 1x data-src"; strings.Join(s, ", ") != want {
 		t.Errorf("OpaqueKinds = %q, want %q", strings.Join(s, ", "), want)
 	}
-	if got := OpaqueKinds([]byte(ordinary)); len(got) != 0 {
+	if got := OpaqueKinds([]byte(ordinary), time.Time{}); len(got) != 0 {
 		t.Errorf("ordinary text: %v", got)
 	}
 }
 
 // Rule 6: scrubbing the committed fixtures again changes nothing. This is
-// the test that shows rules 1 to 5 hold on real pages. All the pages are
-// learned first, as one run, and the challenge is exempt, as in
-// fetchfixtures. A failure names the file and the byte offset only, because
-// CI logs are as public as the repo.
+// the test that shows the rules hold on real pages. All the pages are
+// learned first, as one run, as in fetchfixtures. Hand-made files (with
+// _synthetic in the name) were never captured, so they are left out: the
+// made-up challenge needs its hex values as written. A failure names the
+// file and the byte offset only, because CI logs are as public as the repo.
 func TestRepoTestdataRescrub(t *testing.T) {
 	root := filepath.Join("..", "..", "testdata")
 	var pages []Page
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || d.Name() == "README.md" {
+		if err != nil || d.IsDir() || d.Name() == "README.md" || strings.Contains(d.Name(), "_synthetic") {
 			return err
 		}
 		b, err := os.ReadFile(path)
@@ -171,7 +173,7 @@ func TestRepoTestdataRescrub(t *testing.T) {
 			return err
 		}
 		rel, _ := filepath.Rel(root, path)
-		pages = append(pages, Page{Name: rel, Body: b, Exempt: strings.HasPrefix(d.Name(), "challenge.")})
+		pages = append(pages, Page{Name: rel, Body: b})
 		return nil
 	})
 	if err != nil {

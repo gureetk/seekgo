@@ -7,9 +7,10 @@
 // headers, which stay on the host, and scrubbed/, bodies with addresses,
 // cookie values, session tokens and places removed, which are safe to
 // share. A body that still holds one after the scrub is not written, and
-// the run fails. For each body it writes, it lists the long random-looking
+// the run fails. For each body it writes, it lists the random-looking
 // values still in it, by the name before each kind, so that a person looks
-// at each kind before the page is shared.
+// at each kind before the page is shared, and counts the base64 blocks that
+// hold JSON, which the scrub decodes and scrubs too.
 //
 // With -probe it saves nothing: it sends one request per engine and
 // category in every client mode (plain, full over HTTP/2, full over
@@ -72,10 +73,8 @@ type target struct {
 	probe  bool   // part of the probe
 	// build returns the request, given the query with results and the one
 	// without.
-	build func(q, none string) (*netx.Request, error)
-	mode  mode
-	// exempt pages skip the scrub's session-token rules.
-	exempt  bool
+	build   func(q, none string) (*netx.Request, error)
+	mode    mode
 	markers markers
 }
 
@@ -136,7 +135,7 @@ var targets = []target{
 	{engine: brave.Name, file: "brave_web_none.html", build: web(brave.BuildRequest, 1, true), mode: braveMode, markers: braveWeb},
 	{engine: brave.Name, label: "brave images", file: "brave_images.html", probe: true, build: images(brave.BuildRequest), mode: braveMode, markers: braveWeb},
 
-	{engine: mojeek.Name, label: "mojeek challenge", file: "mojeek_challenge.json", probe: true, exempt: true, mode: plainMode,
+	{engine: mojeek.Name, label: "mojeek challenge", file: "mojeek_challenge.json", probe: true, mode: plainMode,
 		build:   func(_, _ string) (*netx.Request, error) { return mojeek.ChallengeRequest(), nil },
 		markers: markers{results: []string{`"algorithm"`}, block: []string{"captcha"}}},
 	{engine: mojeek.Name, file: "mojeek_preferences.html", mode: plainMode,
@@ -462,6 +461,7 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 	var failed []string
 	var pages []scrub.Page
 	var cookieValues []string
+	start := time.Now()
 	for i, t := range selected(cfg, false) {
 		if i > 0 {
 			sleep(ctx, cfg.delay)
@@ -487,7 +487,7 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 		for _, ck := range resp.SetCookies {
 			cookieValues = append(cookieValues, ck.Value)
 		}
-		pages = append(pages, scrub.Page{Name: t.file, Body: resp.Body, Exempt: t.exempt})
+		pages = append(pages, scrub.Page{Name: t.file, Body: resp.Body})
 	}
 
 	hostIPs := cfg.hostIPs
@@ -509,7 +509,8 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 		if err := os.WriteFile(filepath.Join(scrubbedDir, p.Name), out, 0o644); err != nil {
 			return err
 		}
-		fmt.Fprintf(cfg.stderr, "%-26s %s\n", p.Name, opaqueReport(scrub.OpaqueKinds(out)))
+		blocks, changed := s.EncodedBlocks(p.Name)
+		fmt.Fprintf(cfg.stderr, "%-26s %s; %s\n", p.Name, blockReport(blocks, changed), opaqueReport(scrub.OpaqueKinds(out, start)))
 	}
 	fmt.Fprintf(cfg.stderr, "raw responses (keep on this host): %s\nscrubbed bodies (safe to share): %s\n", rawDir, scrubbedDir)
 	if len(failed) > 0 {
@@ -518,15 +519,21 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 	return nil
 }
 
+// blockReport says how many base64 blocks that hold JSON a body had, and
+// how many of them the scrub changed.
+func blockReport(blocks, changed int) string {
+	return fmt.Sprintf("base64 JSON blocks: %d, %d changed", blocks, changed)
+}
+
 // maxOpaqueKinds is how many kinds opaqueReport names.
 const maxOpaqueKinds = 12
 
-// opaqueReport says how many long random-looking values a scrubbed body
+// opaqueReport says how many random-looking values a scrubbed body
 // still holds, and the name that stands before each kind. Nothing is
 // refused for them.
 func opaqueReport(kinds []scrub.OpaqueKind) string {
 	if len(kinds) == 0 {
-		return "long random values left: none"
+		return "random values left: none"
 	}
 	n := 0
 	var names []string
@@ -539,7 +546,7 @@ func opaqueReport(kinds []scrub.OpaqueKind) string {
 	if len(kinds) > maxOpaqueKinds {
 		names = append(names, fmt.Sprintf("and %d more kinds", len(kinds)-maxOpaqueKinds))
 	}
-	return fmt.Sprintf("long random values left: %d (%s); look at each kind before sharing", n, strings.Join(names, ", "))
+	return fmt.Sprintf("random values left: %d (%s); look at each kind before sharing", n, strings.Join(names, ", "))
 }
 
 // headersFile describes a request and its response, for raw/.

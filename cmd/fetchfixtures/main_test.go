@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -183,9 +184,12 @@ func newTestConfig(t *testing.T) (*config, *clients, *bytes.Buffer) {
 
 func TestCaptureWritesRawAndScrubbed(t *testing.T) {
 	cfg, cl, errOut := newTestConfig(t)
+	settings := func(market string) string {
+		return base64.StdEncoding.EncodeToString([]byte(`{"vertical":"web","market":"` + market + `"}`))
+	}
 	cl.made[plainMode] = fakeClient{
 		body: `<li class="b_algo">Your IP 81.2.69.160 <a href="/search?q=x&cvid=0123456789ABCDEF0123">x</a> MUIDVALUE0123456789</li>` +
-			`<img data-x="q8ZtR2vLm5XwB7nKp3YcH9sJd4FgT6aE1uQoW0iV">`,
+			`<img data-x="q8ZtR2vLm5XwB7nKp3YcH9sJd4FgT6aE1uQoW0iV"><div data-settings="` + settings("de-at") + `"></div>`,
 		cookies: []*http.Cookie{{Name: "MUID", Value: "MUIDVALUE0123456789"}},
 	}
 	if err := capture(context.Background(), cfg, cl); err != nil {
@@ -210,18 +214,21 @@ func TestCaptureWritesRawAndScrubbed(t *testing.T) {
 	if !bytes.Contains(got, []byte(`class="b_algo"`)) {
 		t.Errorf("scrubbed body lost its markup:\n%s", got)
 	}
+	if !bytes.Contains(got, []byte(`data-settings="`+settings("en-us")+`"`)) {
+		t.Errorf("the market in the encoded block was not set to en-us:\n%s", got)
+	}
 	if names, _ := os.ReadDir(filepath.Join(cfg.out, "scrubbed")); len(names) != 3 {
 		t.Errorf("want 3 scrubbed bing files, got %d", len(names))
 	}
-	// The long random value is listed for each page, and the page is
-	// still written.
-	if n := strings.Count(errOut.String(), "long random values left: 1 (1x data-x)"); n != 3 {
+	// The encoded block is counted, the long random value is listed for
+	// each page, and the page is still written.
+	if n := strings.Count(errOut.String(), "base64 JSON blocks: 1, 1 changed; random values left: 2 (1x data-settings, 1x data-x)"); n != 3 {
 		t.Errorf("listed %d times, want 3:\n%s", n, errOut.String())
 	}
 }
 
 func TestOpaqueReport(t *testing.T) {
-	if got := opaqueReport(nil); got != "long random values left: none" {
+	if got := opaqueReport(nil); got != "random values left: none" {
 		t.Errorf("none: %q", got)
 	}
 	var kinds []scrub.OpaqueKind
@@ -229,7 +236,7 @@ func TestOpaqueReport(t *testing.T) {
 		kinds = append(kinds, scrub.OpaqueKind{Name: fmt.Sprintf("k%d", i), Count: 2})
 	}
 	got := opaqueReport(kinds)
-	if !strings.HasPrefix(got, "long random values left: 28 (2x k0, 2x k1,") || !strings.Contains(got, "2x k11, and 2 more kinds)") {
+	if !strings.HasPrefix(got, "random values left: 28 (2x k0, 2x k1,") || !strings.Contains(got, "2x k11, and 2 more kinds)") {
 		t.Errorf("got %q", got)
 	}
 }

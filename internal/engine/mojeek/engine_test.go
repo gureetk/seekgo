@@ -135,9 +135,10 @@ func waitToken(t *testing.T, e *Engine, c netx.Client) {
 	t.Fatalf("no token: %v", e.hs.Err())
 }
 
-// The whole handshake on the saved challenge, then a search with its token.
+// The whole handshake on the hand-made challenge, then a search with its
+// token.
 func TestSearchAfterHandshake(t *testing.T) {
-	f := &fakeMojeek{t: t, challenge: readFixture(t, "challenge.plain.json"), verify: verifyOK(t, 273), search: resultsPage(t)}
+	f := &fakeMojeek{t: t, challenge: readFixture(t, "challenge_synthetic.json"), verify: verifyOK(t, syntheticCounter), search: resultsPage(t)}
 	e := New()
 	stop := e.Warm(f)
 	defer stop()

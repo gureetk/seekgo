@@ -117,7 +117,7 @@ x={\"sig\":\"ABCDEF0123456789XYZ\"};(urlCloakNonce:"n0nceN0nce123")</script>
 	out := run(t, Options{}, nil,
 		Page{Name: "results", Body: []byte(results)},
 		Page{Name: "other", Body: []byte(other)},
-		Page{Name: "challenge", Body: []byte(challenge), Exempt: true},
+		Page{Name: "challenge", Body: []byte(challenge)},
 	)
 	mustNotContain(t, out[0], "7A3F0E9B1C2D4E5F8A9B", "0123456789abcdef0123456789abcdef", "tok-9f8e7d6c5b4a",
 		"ABCDEF0123456789XYZ", "123456789012345678901234567890", "n0nceN0nce123", "aaa1234567bbbb", "Zx9kQ2mN8pL4")
@@ -125,9 +125,8 @@ x={\"sig\":\"ABCDEF0123456789XYZ\"};(urlCloakNonce:"n0nceN0nce123")</script>
 		`\"sig\":\"AAAAAA0000000000XXX\"`, `name="vqd" value="0-000000000000000000000000000000"`,
 		`value="rust programming"`, `"Please confirm your session: ok"`, "FORM=QBLH")
 	mustContain(t, out[1], "Echo 0A0A0A0A0A0A0A0A0A0A and 0-000000000000000000000000000000 here.")
-	if out[2] != challenge {
-		t.Errorf("the exempt challenge changed:\n%s", out[2])
-	}
+	// The challenge is no longer exempt (rule 16): its values are masked.
+	mustContain(t, out[2], `{"parameters":{"algorithm":"PBKDF2/SHA-256","salt":"0a0a0a0a0a0a00000000a0a0a0a0a0a0","nonce":"a0a0a0a0a0a00000","keyPrefix":"00aa","cost":5000}}`)
 }
 
 func TestPlaces(t *testing.T) {

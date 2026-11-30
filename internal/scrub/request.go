@@ -73,15 +73,3 @@ func requestValues(s string, fn func(span)) {
 	eachGoToken(s, fn)
 	eachNonceAttr(s, fn)
 }
-
-// pageNonces returns the nonce values of a page that are long enough to be
-// hunted in the rest of that page.
-func pageNonces(s string) []string {
-	var out []string
-	eachNonceAttr(s, func(v span) {
-		if val := v.text(s); len(val) >= minTokenGlobal && isSecret(val) {
-			out = append(out, val)
-		}
-	})
-	return out
-}

@@ -3,9 +3,9 @@
 Pages saved from the engines, for the parsers' golden tests. They were
 captured on 2026-11-29 by the director's probe tool (seekgo-probe 0.6) from
 the user's network, scrubbed by it, checked by the director and committed
-unchanged. Do not rewrite them through internal/scrub:
-`TestRepoTestdataRescrub` in internal/scrub scrubs them again in memory and
-fails if that would change anything.
+unchanged. Do not change them by hand: `TestRepoTestdataRescrub` in
+internal/scrub scrubs the captured pages again in memory and fails if that
+would change anything.
 
 One change since: on 2026-11-30 two values that Bing issues for a single
 request were masked by hand in every Bing page with `scrub.Mask`, which
@@ -16,6 +16,16 @@ the pages changed. Later that day the four Bing web pages had the
 and encoded again, at the same length. Brave's web pages were removed the same day: their
 result links are encrypted per request, and Brave web is not in this
 version.
+
+Later on 2026-11-30 (M8b) the captured pages were scrubbed again, as one
+run, by rules 11 to 18 of internal/scrub, which mask values that an engine
+makes for one answer or the time of that answer: Brave's `nonce` link
+parameter and its `serverTime` and `key` clocks; Bing's `QueryID`, its
+`wlc_t` clock, the `imgbf` parameter of its image pages and the ids it
+makes for page elements; Mojeek's feedback `data-id`; DuckDuckGo's `ti` and
+`st` clocks; and the values of Mojeek's saved challenge. A masked value
+keeps its length and shape, and a masked clock is zeros of the same length.
+Thirteen pages changed; no golden file did.
 
 The no-results query was `"qzvxkjwpyfhgbnmtrewq" "lkjhgfdsapoiuytrewqz"`.
 Web searches asked for `rust programming`, image searches for `red panda`.
@@ -43,7 +53,7 @@ From seekgo-fixtures-checked.tar.gz:
 - `brave/images_results.full-h3.html`: images, red panda. HTTP 200, full-h3.
 - `duckduckgo/web_none-failed.plain.html`: web, the no-results query. HTTP 202, plain. A challenge page, not a no-results page.
 - `duckduckgo/web_results.plain.html`: web, rust programming. HTTP 200, plain.
-- `mojeek/challenge.plain.json`: the proof-of-work challenge. HTTP 200, plain.
+- `mojeek/challenge.plain.json`: the proof-of-work challenge. HTTP 200, plain. Scrubbed since M8b: it shows the real shape only, with its hex values masked and `expiresAt` set to 0, so no counter solves it.
 - `mojeek/preferences.plain.html`: the preferences page. HTTP 200, plain.
 - `mojeek/verify.plain.txt`: the answer to a solved challenge. HTTP 200, plain.
 - `mojeek/web_none-failed.plain.html`: web, the no-results query. HTTP 403, plain. Blocked.
@@ -60,6 +70,7 @@ From seekgo-blockpages-checked.tar.gz:
 Not captured from anything. The final test pass checks them against live
 answers and replaces or corrects them where they differ.
 
+- `mojeek/challenge_synthetic.json`: a stand-in for Mojeek's challenge (M8b), for the solver and handshake tests. It has the saved challenge's algorithm (PBKDF2/SHA-256), cost (8000) and key length (32), a made-up nonce and salt, made-up signatures and `expiresAt` 0. Its `keyPrefix` is the start of the key that counter 517 derives, so the solver needs 518 tries. `TestRepoTestdataRescrub` leaves it out, as it does every hand-made file, because the scrub would mask its values.
 - `mojeek/web_none_synthetic.html`: a stand-in for Mojeek's no-results page (M8), which no capture has. It is the frame of `mojeek/web_results.plain.html`, cut down, with an empty `ul.results-standard`, the list that SearXNG's Mojeek engine reads results from.
 
 The Wikipedia ones are written from the formats that Wikimedia documents,
