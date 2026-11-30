@@ -92,7 +92,7 @@ while :; do
 	status=$(docker inspect -f '{{.State.Health.Status}}' "$cid")
 	[ "$status" = healthy ] && break
 	i=$((i + 1))
-	[ "$i" -lt 60 ] || fail "the image's health check says $status after 60 s"
+	[ "$i" -lt 60 ] || fail "the health check says $status after 60 s"
 	sleep 1
 done
 i=0
@@ -114,6 +114,17 @@ jq -e --arg proxy "$proxy" '.[0]
 	and .HostConfig.PortBindings["8087/tcp"][0].HostIp == "127.0.0.1"
 	and (.Config.Env | index("SEEKGO_OUTBOUND_PROXY=" + $proxy) != null)' "$tmp/container.json" >/dev/null ||
 	fail "the container does not have the settings of compose.yaml"
+# compose.yaml has a health check of its own, because Podman does not always
+# read a health check from an image. It must be the image's. compose.yaml
+# leaves out start_interval, and Docker fills in what a health check leaves
+# out from the image, so the container ends up with the image's whole check.
+dc config --format json | jq -e '.services.seekgo.healthcheck.test == ["CMD", "/seekgo", "-healthcheck"]' >/dev/null ||
+	fail "compose.yaml has no health check of its own"
+docker image inspect "$img" | jq -cS '.[0].Config.Healthcheck' >"$tmp/hc-image"
+jq -cS '.[0].Config.Healthcheck' "$tmp/container.json" >"$tmp/hc-container"
+cat "$tmp/hc-image" "$tmp/hc-container"
+cmp -s "$tmp/hc-image" "$tmp/hc-container" ||
+	fail "the container's health check differs from the image's in the command or the times"
 # docker top wants a pid column in the ps format.
 docker top "$cid" -eo pid,uid,args | grep -Eq '^ *[0-9]+ +65532 +/seekgo' || fail "/seekgo does not run as 65532"
 

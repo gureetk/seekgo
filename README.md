@@ -174,6 +174,26 @@ a read-only root, no capabilities and `no-new-privileges`. It listens on
 every interface instead with the `"8087:8087"` line in the file. The image
 cache is a named volume.
 
+The service has a health check: every 30 seconds `seekgo -healthcheck` asks
+`/healthz`, and exits 0 when it answers. The image has this check, and
+`compose.yaml` repeats it, because Podman does not always read a health
+check from an image. To see the state:
+
+```sh
+docker compose ps                  # STATUS ends in (healthy)
+docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps -q seekgo)"
+
+podman ps                          # STATUS ends in (healthy)
+podman inspect --format '{{.State.Health.Status}}' NAME    # NAME is in podman ps
+podman healthcheck run NAME        # one check now: exit status 0 means healthy
+```
+
+The state is `starting` until the first check passes, and `unhealthy` after
+three failed checks in a row. A failed check restarts nothing; it only sets
+the state. Podman runs its checks from systemd timers, so on a host without
+systemd (an Alpine LXC, for example) the state can stay `starting`, and
+`podman healthcheck run` is the way to ask.
+
 - The `ghcr.io/gureetk/seekgo` package may be private until its owner makes
   it public once, in the package's settings on GitHub. Until then a pull
   fails with "unauthorized". Pull after a login with a token that has the
