@@ -4,9 +4,11 @@ package brave
 
 import (
 	"errors"
+	"maps"
 	"testing"
 
 	"github.com/gureetk/seekgo/internal/engine"
+	"github.com/gureetk/seekgo/internal/engine/internal/browser"
 )
 
 func TestWebRequest(t *testing.T) {
@@ -68,8 +70,42 @@ func TestCookies(t *testing.T) {
 			}
 		}
 	}
-	r, _ := BuildRequest(engine.Query{Text: "x", Language: "fr", Region: "FR"})
-	if g := r.Header.Get("Accept-Language"); g != "fr-FR,fr;q=0.9" {
-		t.Errorf("Accept-Language %q", g)
+}
+
+// Brave gets the headers of a Firefox page request, as Bing does, to match
+// the plain client's Firefox User-Agent, and its cookies as before.
+func TestRequestHeaders(t *testing.T) {
+	for _, q := range []engine.Query{
+		{Text: "red fox", Category: engine.Images, Language: "fr", Region: "FR", SafeSearch: engine.SafeStrict},
+		{Text: "rust", Language: "fr", Region: "FR", SafeSearch: engine.SafeStrict},
+	} {
+		r, err := BuildRequest(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range map[string]string{
+			"Accept":                    browser.FirefoxAccept,
+			"Accept-Language":           "fr-FR,fr;q=0.5",
+			"Upgrade-Insecure-Requests": "1",
+			"Sec-Fetch-Dest":            "document",
+			"Sec-Fetch-Mode":            "navigate",
+			"Sec-Fetch-Site":            "none",
+			"Sec-Fetch-User":            "?1",
+			// The client adds these.
+			"User-Agent":      "",
+			"Accept-Encoding": "",
+		} {
+			if g := r.Header.Get(k); g != v {
+				t.Errorf("%s: %s = %q, want %q", q.CategoryOrWeb(), k, g, v)
+			}
+		}
+		want := map[string]string{"safesearch": "strict", "useLocation": "0", "summarizer": "0", "country": "fr", "ui_lang": "fr-fr"}
+		if !maps.Equal(r.Cookies, want) {
+			t.Errorf("%s: cookies %v, want %v", q.CategoryOrWeb(), r.Cookies, want)
+		}
+	}
+	r, _ := BuildRequest(engine.Query{Text: "x", Category: engine.Images})
+	if g := r.Header.Get("Accept-Language"); g != "en-US,en;q=0.5" {
+		t.Errorf("default Accept-Language %q", g)
 	}
 }

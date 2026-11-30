@@ -9,7 +9,6 @@
 package brave
 
 import (
-	"net/http"
 	"strconv"
 	"strings"
 
@@ -65,10 +64,9 @@ func BuildRequest(q engine.Query) (*netx.Request, error) {
 	}
 	return &netx.Request{
 		URL: u,
-		// The full mode supplies Chrome's other headers.
-		Header: http.Header{
-			"Accept-Language": {browser.ChromeAcceptLanguage(q.Language, q.Region)},
-		},
+		// The headers of a Firefox page request, to match the plain
+		// client's Firefox User-Agent, as Bing sends them.
+		Header:  browser.FirefoxNavigation(browser.AcceptLanguage(q.Language, q.Region)),
 		Cookies: Cookies(q),
 	}, nil
 }
