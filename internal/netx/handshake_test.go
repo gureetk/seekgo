@@ -283,6 +283,73 @@ func TestHandshakeRetriesByItself(t *testing.T) {
 	}
 }
 
+// netx-1: a refresh that fails is tried again when the pause is over,
+// though the old token is still valid then. The retry used to start
+// nothing and leave no timer, so the token ran out and the next search
+// found none.
+func TestHandshakeRetriesAFailedRefresh(t *testing.T) {
+	s := &fakeSolver{}
+	s.answer(token(time.Hour), nil)
+	h := NewHandshake("mojeek", s, NewTokenStore())
+	defer h.Close()
+	// The timers never run by themselves: the test calls the last one.
+	var mu sync.Mutex
+	var timers []func()
+	h.after = func(_ time.Duration, f func()) *time.Timer {
+		mu.Lock()
+		timers = append(timers, f)
+		mu.Unlock()
+		stopped := time.NewTimer(time.Hour)
+		stopped.Stop()
+		return stopped
+	}
+	set := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(timers)
+	}
+	fire := func() {
+		mu.Lock()
+		f := timers[len(timers)-1]
+		mu.Unlock()
+		f()
+	}
+	done := func(what string, calls int64) {
+		t.Helper()
+		waitFor(t, what, func() bool { return s.calls.Load() >= calls })
+		idle(t, h)
+	}
+
+	h.Start(nopClient{})
+	done("the first handshake", 1)
+	first, ok := h.store.Get("mojeek")
+	if !ok || set() != 1 {
+		t.Fatalf("after the first handshake: token %v, %d timers", ok, set())
+	}
+
+	// The refresh fails while the first token has most of its hour left.
+	s.answer(Token{}, ErrChallengeFailed)
+	fire()
+	done("the refresh", 2)
+	if _, ok := h.store.Get("mojeek"); !ok || h.Failures() != 1 || set() != 2 {
+		t.Fatalf("after the failed refresh: token %v, Failures %d, %d timers", ok, h.Failures(), set())
+	}
+
+	// The pause is over: the retry runs, with the old token still valid,
+	// stores the new one and sets the next refresh.
+	fresh := token(2 * time.Hour)
+	s.answer(fresh, nil)
+	fire()
+	done("the retry of the refresh", 3)
+	got, ok := h.store.Get("mojeek")
+	if !ok || !got.Expires.Equal(fresh.Expires) || got.Expires.Equal(first.Expires) {
+		t.Errorf("after the retry: token %v, expires %v, want the new one of %v", ok, got.Expires, fresh.Expires)
+	}
+	if h.Failures() != 0 || h.Err() != nil || set() != 3 {
+		t.Errorf("after the retry: Failures %d, Err %v, %d timers; want a refresh timer set", h.Failures(), h.Err(), set())
+	}
+}
+
 // A failed handshake is logged at warn level with the engine and the
 // error, a success at debug level, and neither shows the token.
 func TestHandshakeLogs(t *testing.T) {
