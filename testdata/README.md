@@ -27,6 +27,13 @@ makes for page elements; Mojeek's feedback `data-id`; DuckDuckGo's `ti` and
 keeps its length and shape, and a masked clock is zeros of the same length.
 Thirteen pages changed; no golden file did.
 
+The Startpage pages (M15) were captured on 2026-11-30 by seekgo-probe 0.8,
+scrubbed by it and checked by the director, who then masked the `ep`, `ek`
+and `ekdata` values of every Anonymous View link, which Startpage issues
+per request, and wrote `us-browse.startpage.com` for their host, whose
+first label names a server site. Since M15 internal/scrub has all of these
+rules (startpage.go), and scrubbing the pages again changes nothing.
+
 The no-results query was `"qzvxkjwpyfhgbnmtrewq" "lkjhgfdsapoiuytrewqz"`.
 Web searches asked for `rust programming`, image searches for `red panda`.
 
@@ -64,6 +71,15 @@ From seekgo-blockpages-checked.tar.gz:
 
 - `bing/web.full.html`: web, rust programming. HTTP 200, full. Bing's no-results page, given to a Chrome-like client for an ordinary query.
 - `brave/web.plain.html`: web, rust programming. HTTP 429, plain. Brave's block page.
+
+From seekgo-startpage-checked-2.tar.gz:
+
+- `startpage/home.plain.html`: the home page, with the search form and its `sc` code. HTTP 200, plain.
+- `startpage/pass.plain.txt`: the answer to the `pass-challenge` request of a solved Anubis challenge: a 302 to `/sp/search`. HTTP 302, plain.
+- `startpage/web_none.plain.html`: web, the no-results query. HTTP 200, plain.
+- `startpage/web_page2.plain.html`: web, rust programming, page 2. HTTP 200, plain.
+- `startpage/web_results.plain.html`: web, rust programming, page 1. HTTP 200, plain.
+- `startpage/web_results_anubis.plain.html`: the Anubis proof-of-work page that a search was answered with first. HTTP 200, plain. Its challenge's id, random data and hash are masked and its time is fixed, so no number solves it.
 
 ## Hand-made fixtures
 

@@ -3,6 +3,7 @@
 package scrub
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"strconv"
@@ -156,6 +157,43 @@ func TestEncodedBlocks(t *testing.T) {
 	}
 	if n := EncodedBlocks(b); n != 4 {
 		t.Errorf("EncodedBlocks(page) = %d, want 4", n)
+	}
+}
+
+// Rule 17 for a block that goes on inside a longer run, from the M15 brief
+// (step 0): more data follows its JSON within the run, and the JSON gets
+// longer when it is scrubbed. "Paris" becomes "Anytown", two characters
+// more, so everything after the JSON moves within the base64 groups. The
+// block is encoded again whole: it decodes to the scrubbed JSON followed by
+// the same bytes as before, and the text around the run stays.
+func TestEncodedBlockInLongerRun(t *testing.T) {
+	tail := []byte("\x00\x01 more data after the JSON \xfe\xff")
+	before := append([]byte(`{"city":"Paris","mkt":"fr-fr","n":1}`), tail...)
+	after := append([]byte(`{"city":"Anytown","mkt":"en-us","n":1}`), tail...)
+	page := `<img src="/rp/AbCd` + base64.RawStdEncoding.EncodeToString(before) + `.png" alt="x"><p>News from Paris.</p>`
+	s := New(Options{})
+	p := Page{Name: "run", Body: []byte(page)}
+	s.Learn(p)
+	b, err := s.Scrub(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(b)
+	mustContain(t, out, `<img src="/rp/AbCd`, `.png" alt="x"><p>News from `+Mask("Paris")+`.</p>`)
+	start := strings.Index(out, "/rp/AbCd") + len("/rp/AbCd")
+	end := strings.Index(out, ".png")
+	got, err := base64.RawStdEncoding.DecodeString(out[start:end])
+	if err != nil {
+		t.Fatalf("the block does not decode any more: %v", err)
+	}
+	if !bytes.Equal(got, after) {
+		t.Errorf("the block decodes to\n%q\nwant\n%q", got, after)
+	}
+	if f, c := s.EncodedBlocks("run"); f != 1 || c != 1 {
+		t.Errorf("EncodedBlocks = %d found, %d changed; want 1 and 1", f, c)
+	}
+	if again := run(t, Options{}, nil, Page{Name: "again", Body: b})[0]; again != out {
+		t.Errorf("a second scrub changed the page:\n%s\n%s", out, again)
 	}
 }
 
