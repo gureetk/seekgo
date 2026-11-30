@@ -267,6 +267,7 @@ func (s *Server) runSearch(ctx context.Context, q engine.Query) (*searchRun, err
 
 // liveSearch is the /search web search for the results page.
 func (s *Server) liveSearch(ctx context.Context, q engine.Query) (webPage, error) {
+	wait := s.startInfobox(ctx, q)
 	run, err := s.runSearch(ctx, q)
 	if err != nil {
 		return webPage{}, err
@@ -284,6 +285,7 @@ func (s *Server) liveSearch(ctx context.Context, q engine.Query) (webPage, error
 	if len(page.Results) > 0 {
 		page.Last = lastPage(run.engines, q)
 	}
+	page.Infobox = wait()
 	return page, nil
 }
 

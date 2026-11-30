@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gureetk/seekgo/internal/engine"
 )
@@ -17,9 +19,10 @@ type jsonResponse struct {
 	Query           string       `json:"query"`
 	NumberOfResults int          `json:"number_of_results"`
 	Results         []jsonResult `json:"results"`
-	// Infoboxes and Suggestions stay empty until their milestones.
-	Infoboxes   []any    `json:"infoboxes"`
-	Suggestions []string `json:"suggestions"`
+	// Infoboxes holds at most one box. Suggestions stays empty until its
+	// milestone.
+	Infoboxes   []jsonInfobox `json:"infoboxes"`
+	Suggestions []string      `json:"suggestions"`
 	// UnresponsiveEngines are [engine, reason] pairs.
 	UnresponsiveEngines [][2]string `json:"unresponsive_engines"`
 }
@@ -40,6 +43,35 @@ type jsonResult struct {
 	ThumbnailSrc string `json:"thumbnail_src,omitempty"`
 }
 
+// jsonInfobox is an infobox in SearXNG's shape: infobox is the title, id
+// the source page, content the text, img_src the thumbnail, and attributes
+// and urls the labelled values and links. engine names the box's kind:
+// calculator, units or wikipedia. relatedTopics is always empty. The
+// plan's field list came from memory, and SearXNG's docs name only
+// infobox, content, img_src, attributes, urls and relatedTopics, so id,
+// engine and engines follow what clients read.
+type jsonInfobox struct {
+	Infobox       string          `json:"infobox"`
+	ID            string          `json:"id"`
+	Content       string          `json:"content"`
+	ImgSrc        string          `json:"img_src,omitempty"`
+	URLs          []jsonInfoURL   `json:"urls"`
+	Attributes    []jsonAttribute `json:"attributes"`
+	RelatedTopics []any           `json:"relatedTopics"`
+	Engine        string          `json:"engine"`
+	Engines       []string        `json:"engines"`
+}
+
+type jsonInfoURL struct {
+	Title string `json:"title"`
+	URL   string `json:"url"`
+}
+
+type jsonAttribute struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
 type jsonErrorBody struct {
 	Error string `json:"error"`
 }
@@ -56,6 +88,7 @@ func searchCategory(c engine.Category) string {
 // failed is still a 200, with the engines in unresponsive_engines, as in
 // SearXNG.
 func (s *Server) searchJSON(w http.ResponseWriter, r *http.Request, q engine.Query) {
+	wait := s.startInfobox(r.Context(), q)
 	run, err := s.runSearch(r.Context(), q)
 	if err != nil {
 		var none *errNoAnswer
@@ -71,7 +104,7 @@ func (s *Server) searchJSON(w http.ResponseWriter, r *http.Request, q engine.Que
 	out := jsonResponse{
 		Query:               q.Text,
 		Results:             []jsonResult{},
-		Infoboxes:           []any{},
+		Infoboxes:           []jsonInfobox{},
 		Suggestions:         []string{},
 		UnresponsiveEngines: [][2]string{},
 	}
@@ -98,10 +131,59 @@ func (s *Server) searchJSON(w http.ResponseWriter, r *http.Request, q engine.Que
 		out.Results = append(out.Results, jr)
 	}
 	out.NumberOfResults = len(out.Results)
+	if ib := wait(); ib != nil {
+		out.Infoboxes = append(out.Infoboxes, jsonInfoboxOf(ib))
+	}
 	for _, u := range run.unresponsive(s.engines.order) {
 		out.UnresponsiveEngines = append(out.UnresponsiveEngines, [2]string{u.Engine, string(u.Reason)})
 	}
 	s.writeJSON(w, http.StatusOK, out)
+}
+
+// jsonInfoboxOf renders the page's box as the API's. Its image is the
+// proxy's signed path, as on the page, and its source link is dropped unless
+// it is a safe http or https URL.
+func jsonInfoboxOf(ib *infobox) jsonInfobox {
+	out := jsonInfobox{
+		Infobox:       ib.Title,
+		Content:       ib.Summary,
+		URLs:          []jsonInfoURL{},
+		Attributes:    []jsonAttribute{},
+		RelatedTopics: []any{},
+		Engine:        ib.Kind,
+	}
+	if out.Engine == "" {
+		out.Engine = ib.Source
+	}
+	if out.Engine != "" {
+		out.Engines = []string{out.Engine}
+	} else {
+		out.Engines = []string{}
+	}
+	for _, f := range ib.Facts {
+		out.Attributes = append(out.Attributes, jsonAttribute{Label: f.Label, Value: f.Value})
+	}
+	if u, ok := safeURL(ib.URL); ok {
+		out.ID = u.String()
+		name := ib.Source
+		if name == "" {
+			name = u.Host
+		}
+		out.URLs = append(out.URLs, jsonInfoURL{Title: capitalize(name), URL: u.String()})
+	}
+	if proxiedImage(ib.Image) {
+		out.ImgSrc = ib.Image
+	}
+	return out
+}
+
+// capitalize upper-cases the first letter of s.
+func capitalize(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[n:]
 }
 
 func (s *Server) jsonError(w http.ResponseWriter, code int, msg string) {

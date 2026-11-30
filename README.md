@@ -203,6 +203,29 @@ Search text is not logged unless `server.log_queries = true`; engine
 errors are logged with it cut out. Note that a reverse proxy in front of Seekgo
 logs GET query strings by default.
 
+## Infoboxes
+
+A search for the first page of web results can show one box beside the
+list. At most one is shown, and they are tried in this order: the
+calculator, the unit converter, then Wikipedia. Later pages and image
+searches have none.
+
+**Calculator.** A query that is an arithmetic expression, such as `2+2` or
+`sqrt(16) * 2^3`, gets its answer. It reads numbers, `+ - * / ^ %`,
+brackets, `sqrt`, `abs`, `sin`, `cos`, `tan`, `ln`, `log` (base 10) and the
+constants `pi` and `e`. Angles are in radians, `^` groups from the right
+(`2^3^2` is 512) and `-2^2` is -4. The expression is parsed, never run as
+code. A query of more than 200 characters, brackets or powers nested more
+than 50 deep, a division by zero, a result outside a function's domain
+and a result too large to hold all get no box, and so does anything that
+is not an expression. A query that looks like arithmetic is never sent to
+Wikipedia.
+
+In the JSON API, `infoboxes` holds the box in SearXNG's shape: `infobox`
+(the title), `id` (the source page), `content`, `img_src`, `urls`,
+`attributes`, `relatedTopics` (always empty), and `engine` and `engines`,
+which name the box's kind: `calculator`, `units` or `wikipedia`.
+
 ## JSON API
 
 With `[api] enabled = true` in the config (or `SEEKGO_API_ENABLED=true`),

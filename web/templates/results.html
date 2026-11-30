@@ -39,11 +39,15 @@
 {{- end}}{{end}}
 </main>
 {{- with .Infobox}}
+{{- $box := .}}
 <aside class="infobox" aria-label="{{t "results.infobox_label"}}">
 <h2>{{.Title}}</h2>
 <div class="infobox-body">
+{{- with .Image}}
+<img src="{{.}}" alt="" loading="lazy">
+{{- end}}
 {{- with .Summary}}
-<p>{{.}}</p>
+<p{{if $box.Answer}} class="answer"{{end}}>{{.}}</p>
 {{- end}}
 {{- with .Facts}}
 <dl>

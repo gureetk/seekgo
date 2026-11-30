@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/gureetk/seekgo/internal/engine"
+	"github.com/gureetk/seekgo/internal/imgproxy"
+	ibox "github.com/gureetk/seekgo/internal/infobox"
 )
 
 // Limits from the plan's Security section.
@@ -20,6 +22,9 @@ const (
 	maxQueryLen  = 500 // characters
 	maxPage      = 10
 	maxFormBytes = 8 << 10
+	// maxImageSrcLen bounds a proxied address: the longest signed URL is
+	// about 5.5 KB (imgproxy.MaxTargetLen, base64url encoded, and the MAC).
+	maxImageSrcLen = 8 << 10
 )
 
 // webResult is one web result as a search returns it.
@@ -31,11 +36,17 @@ type webResult struct {
 
 // infobox is the box beside the results.
 type infobox struct {
+	// Kind is "calculator", "units" or "wikipedia"; the answers of the
+	// first two are shown larger.
+	Kind    string
 	Title   string
 	Summary string
 	Facts   []fact
 	URL     string
-	Source  string
+	// Image is a thumbnail the image proxy serves: a signed /img path.
+	// Anything else is not shown.
+	Image  string
+	Source string
 }
 
 type fact struct{ Label, Value string }
@@ -43,7 +54,7 @@ type fact struct{ Label, Value string }
 // webPage is one page of web results.
 type webPage struct {
 	Results []webResult
-	// Infobox is nil until the infobox milestone.
+	// Infobox is the calculator, units or Wikipedia box, or nil.
 	Infobox *infobox
 	// Last is the last page an enabled engine serves: later pages get no
 	// link.
@@ -86,9 +97,14 @@ type resultItem struct {
 type infoboxView struct {
 	Title   string
 	Summary string
-	Facts   []fact
-	URL     string // empty when the source link was unsafe
-	Source  string
+	// Answer shows the summary as an answer: for the calculator and the
+	// unit converter.
+	Answer bool
+	Facts  []fact
+	URL    string // empty when the source link was unsafe
+	// Image is a signed /img path, or empty.
+	Image  string
+	Source string
 }
 
 type pager struct {
@@ -239,13 +255,37 @@ func buildResultsView(q string, page int, res webPage) resultsView {
 		})
 	}
 	if ib := res.Infobox; ib != nil && strings.TrimSpace(ib.Title) != "" {
-		box := &infoboxView{Title: ib.Title, Summary: ib.Summary, Facts: ib.Facts, Source: ib.Source}
+		box := &infoboxView{
+			Title: ib.Title, Summary: ib.Summary, Facts: ib.Facts, Source: ib.Source,
+			Answer: ib.Kind == string(ibox.Calculator) || ib.Kind == string(ibox.Units),
+		}
 		if u, ok := safeURL(ib.URL); ok {
 			box.URL = u.String()
+		}
+		if proxiedImage(ib.Image) {
+			box.Image = ib.Image
 		}
 		v.Infobox = box
 	}
 	return v
+}
+
+// proxiedImage reports whether src is an address of the image proxy, as
+// imgproxy.Signer.Sign makes it: /img?u=<base64url>&s=<base64url>. The page
+// links no image host, only these, so anything else is dropped.
+func proxiedImage(src string) bool {
+	rest, ok := strings.CutPrefix(src, imgproxy.Path+"?")
+	if !ok || rest == "" || len(src) > maxImageSrcLen {
+		return false
+	}
+	for i := 0; i < len(rest); i++ {
+		switch c := rest[i]; {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '=', c == '&':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // safeURL accepts only absolute http and https URLs with a host. Pages

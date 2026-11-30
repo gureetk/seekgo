@@ -35,6 +35,9 @@ source = "source: %s"
 unresponsive = "No answer from %s."
 engine_status = "engine status"
 
+[infobox]
+calculator = "Calculator"
+
 [engines]
 title = "Engines · Seekgo"
 heading = "Engines"
