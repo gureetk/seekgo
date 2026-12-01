@@ -62,8 +62,15 @@ func (s *Server) engineRow(id string, st health.Status, now time.Time) engineRow
 		row.StateText = s.msg("engines.state_healthy")
 	}
 	row.LastError = s.msg("engines.none")
+	// Of the last error the page shows the outcome, the HTTP status when
+	// there is one, and the time: the page is open to every visitor, and
+	// the error's own text can hold the server's addresses. The log has it.
 	if st.LastError != "" {
-		row.LastError = s.msg("engines.error_at", st.LastError, clockTime(st.LastErrorAt))
+		what := string(st.LastError)
+		if st.LastStatusCode != 0 {
+			what = s.msg("engines.error_status", what, st.LastStatusCode)
+		}
+		row.LastError = s.msg("engines.error_at", what, clockTime(st.LastErrorAt))
 	}
 	if st.SavedPage != "" {
 		row.SavedPage = s.msg("engines.saved_as", st.SavedPage)

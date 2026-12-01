@@ -186,7 +186,7 @@ func TestSearchWithoutTokenDoesNotWait(t *testing.T) {
 			if errors.Is(err, engine.ErrNotReady) && !errors.Is(err, netx.ErrChallengeFailed) && o == engine.NotReady {
 				failed.Add(1)
 			}
-			tr.Record(1, []health.Report{{Engine: Name, Outcome: o, Error: err.Error()}})
+			tr.Record(1, []health.Report{{Engine: Name, Outcome: o}})
 		}()
 	}
 	wg.Wait()

@@ -136,11 +136,11 @@ type Report struct {
 	Engine  string
 	Outcome engine.Outcome
 	Took    time.Duration
-	// Error is the error's text, without the search text. Empty for a
-	// success.
-	Error string
 	// StatusCode is the HTTP status of an HTTPError, which picks its
 	// row: 4xx is a parse error, anything else a timeout. 0 otherwise.
+	// The error's own text is not reported: it can hold the server's
+	// addresses, and /engines, which is open to every visitor, shows
+	// what the tracker keeps. The log has the text.
 	StatusCode int
 	// SavedPage is the file name of the saved copy of a page not
 	// understood, or empty.
@@ -165,9 +165,12 @@ type record struct {
 	until  time.Time
 	reason engine.Outcome
 
-	lastErr   string
-	lastErrAt time.Time
-	lastSaved string
+	// lastErr is the outcome of the latest failure, lastStatus its HTTP
+	// status or 0, lastErrAt its time and lastSaved its saved page.
+	lastErr    engine.Outcome
+	lastStatus int
+	lastErrAt  time.Time
+	lastSaved  string
 
 	recent [Window]sample
 	n      int // samples in recent, up to Window
@@ -238,10 +241,7 @@ func (t *Tracker) Record(page int, reports []Report) {
 			r.streak, r.level = [numKinds]int{}, [numKinds]int{}
 			continue
 		}
-		r.lastErr, r.lastErrAt, r.lastSaved = rep.Error, now, rep.SavedPage
-		if r.lastErr == "" {
-			r.lastErr = string(rep.Outcome)
-		}
+		r.lastErr, r.lastStatus, r.lastErrAt, r.lastSaved = rep.Outcome, rep.StatusCode, now, rep.SavedPage
 		r.streak[k]++
 		rule := t.rules.rule(k)
 		if r.streak[k] < rule.After {
@@ -288,10 +288,13 @@ type Status struct {
 	// caused it, while State is Suspended.
 	Until  time.Time
 	Reason engine.Outcome
-	// LastError is the latest failure, without the search text, and
-	// LastErrorAt its time. Empty if the engine has not failed.
-	LastError   string
-	LastErrorAt time.Time
+	// LastError is the outcome of the latest failure, LastStatusCode its
+	// HTTP status (0 when it had none) and LastErrorAt its time.
+	// LastError is empty if the engine has not failed. Nothing else of
+	// the error is kept.
+	LastError      engine.Outcome
+	LastStatusCode int
+	LastErrorAt    time.Time
 	// SavedPage is the file name of the page saved with the last error,
 	// or empty.
 	SavedPage string
@@ -324,7 +327,7 @@ func (t *Tracker) Status(id string) Status {
 	case r.streak != [numKinds]int{}:
 		st.State = Degraded
 	}
-	st.LastError, st.LastErrorAt, st.SavedPage = r.lastErr, r.lastErrAt, r.lastSaved
+	st.LastError, st.LastStatusCode, st.LastErrorAt, st.SavedPage = r.lastErr, r.lastStatus, r.lastErrAt, r.lastSaved
 	st.EmptyInARow = r.empty
 	st.SoftBlock = r.empty >= SoftBlockAfter
 	st.Searches = r.n

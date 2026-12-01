@@ -341,7 +341,8 @@ func TestFailedPagesOnEnginesPage(t *testing.T) {
 		if b, _ := os.ReadFile(filepath.Join(dir, "debug", name)); string(b) != "<html>the page for secret words</html>" {
 			t.Errorf("saved %q", b)
 		}
-		if !strings.Contains(sec, `page not understood: no results list`) || !strings.Contains(sec, `<span class="saved">page saved as `+name+`</span>`) {
+		// The outcome and the saved page's name, not the error's text.
+		if !strings.Contains(sec, `<dd>parse error (`) || strings.Contains(sec, `not understood`) || !strings.Contains(sec, `<span class="saved">page saved as `+name+`</span>`) {
 			t.Errorf("section:\n%s", sec)
 		}
 	}
