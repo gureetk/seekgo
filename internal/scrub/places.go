@@ -138,8 +138,8 @@ func replaceFixes(s string, find func(func(fix))) string {
 
 // eachPlaceFix calls fn with every place value of s and its fixed value:
 // the place fields, the data-lat, data-lon and data-disp of Bing's g_EfLoc,
-// and every keyed decimal coordinate. A coordinate becomes 0, without its
-// sign.
+// every keyed decimal coordinate, and a place written as one string in a
+// geo field (see shapes.go). A coordinate becomes 0, without its sign.
 func eachPlaceFix(s string, fn func(fix)) {
 	eachField(s, isPlaceField, func(name string, v span) {
 		if repl, ok := placeValue(name, v.text(s)); ok {
@@ -154,4 +154,5 @@ func eachPlaceFix(s string, fn func(fix)) {
 		}
 	})
 	eachLatLong(s, func(v span) { fn(fix{v, CoordValue}) })
+	eachGeoPairFix(s, fn)
 }

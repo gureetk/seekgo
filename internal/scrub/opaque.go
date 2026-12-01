@@ -91,6 +91,12 @@ func OpaqueKinds(body []byte, capture time.Time) []OpaqueKind {
 			add(m[0])
 		}
 	}
+	return sortedKinds(counts)
+}
+
+// sortedKinds turns counts by name into kinds, the most frequent first,
+// then by name.
+func sortedKinds(counts map[string]int) []OpaqueKind {
 	kinds := make([]OpaqueKind, 0, len(counts))
 	for n, c := range counts {
 		kinds = append(kinds, OpaqueKind{n, c})

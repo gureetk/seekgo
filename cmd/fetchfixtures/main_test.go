@@ -272,8 +272,47 @@ func TestCaptureWritesRawAndScrubbed(t *testing.T) {
 	}
 	// The encoded block is counted, the long random value is listed for
 	// each page, and the page is still written.
-	if n := strings.Count(errOut.String(), "base64 JSON blocks: 1, 1 changed; random values left: 2 (1x data-settings, 1x data-x)"); n != 5 {
+	if n := strings.Count(errOut.String(), "base64 JSON blocks: 1, 1 changed; random values left: 2 (1x data-settings, 1x data-x); look at each kind before sharing; coordinate pairs left: none\n"); n != 5 {
 		t.Errorf("listed %d times, want 5:\n%s", n, errOut.String())
+	}
+	if !strings.Contains(errOut.String(), "scrubbed bodies (safe to share): ") {
+		t.Errorf("the closing line does not call the folder safe to share:\n%s", errOut.String())
+	}
+}
+
+// A page with an ad and a coordinate pair under another name is written,
+// with both in its report line, and the closing line names it. Every
+// value here is made up.
+func TestCaptureReportsAdsAndCoordinatePairs(t *testing.T) {
+	cfg, cl, errOut := newTestConfig(t)
+	cl.client = fakeClient{body: `<ol id="b_results"><li class="b_ad b_adTop"><ul><li class="b_adLastChild">` +
+		`<a href="https://www.bing.com/aclk?ld=e8abc">Shop</a></li></ul></li>` +
+		`<li class="b_algo" data-center="12.34,56.78"><a href="https://example.org/">x</a></li></ol>`}
+	if err := capture(context.Background(), cfg, cl); err != nil {
+		t.Fatal(err)
+	}
+	out := errOut.String()
+	if n := strings.Count(out, "; coordinate pairs left: 1 (1x data-center); look at each before sharing; ads: 1, chosen by place: do not share this page\n"); n != 5 {
+		t.Errorf("listed %d times, want 5:\n%s", n, out)
+	}
+	if strings.Contains(out, "(safe to share)") {
+		t.Errorf("the closing line still calls the folder safe to share:\n%s", out)
+	}
+	if !strings.Contains(out, "do not share bing_web.html, bing_web_none.html, bing_images.html, bing_images_p2.html, bing_images_none.html: they hold ads chosen by place") {
+		t.Errorf("the closing line does not name the pages with ads:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.out, "scrubbed", "bing_web.html")); err != nil {
+		t.Errorf("a page with an ad was not written: %v", err)
+	}
+}
+
+func TestCoordReport(t *testing.T) {
+	if got := coordReport(nil); got != "coordinate pairs left: none" {
+		t.Errorf("none: %q", got)
+	}
+	got := coordReport([]scrub.OpaqueKind{{Name: "center", Count: 2}, {Name: "size", Count: 1}})
+	if want := "coordinate pairs left: 3 (2x center, 1x size); look at each before sharing"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
