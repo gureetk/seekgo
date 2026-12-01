@@ -409,11 +409,12 @@ which can be a soft block. Of the last error it shows the outcome (such as
 `timeout` or `parse error`), the HTTP status when there was one, and the
 time, and nothing else: the error's full text can hold this server's
 addresses, so it is only in the log, at warn level, with the search text
-cut out. A suspended engine has a Retry now button, which clears the
-suspension. `/engines` is open to every visitor, so anyone who can reach
-the server can press it. The button works only from Seekgo's own pages:
-behind a reverse proxy, pass the original `Host` header on, or list the
-proxy in `trusted_proxies` and send `X-Forwarded-Host`.
+cut out unless `server.log_queries` is on. A suspended engine has a Retry
+now button, which clears the suspension. `/engines` is open to every
+visitor, so anyone who can reach the server can press it. The button
+works only from Seekgo's own pages: behind a reverse proxy, pass the
+original `Host` header on, or list the proxy in `trusted_proxies` and send
+`X-Forwarded-Host`.
 
 To debug a parser, set `search.save_failed_pages = true` (default
 `false`). Each page an engine's parser does not understand is then saved
