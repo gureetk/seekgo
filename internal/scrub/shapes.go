@@ -12,17 +12,21 @@ import (
 	"github.com/PuerkitoBio/goquery"
 )
 
-// The shapes of the M17 brief (step 6), which the earlier rules did not
-// see: a place written as one string, Bing's request identifiers after a
-// dot and in a data element, and two counts for the report: coordinate
-// pairs under other names, and ads.
+// The shapes of the M17 brief (steps 6 and 7), which the earlier rules did
+// not see: a place written as one string or as an array of two numbers,
+// Bing's request identifiers after a dot and in a data element, Bing's
+// serving-site code, and two counts for the report: coordinate pairs
+// under other names, and ads.
 
-// geoNameParts are the parts of a field name, in any case, whose field can
-// hold a place written as one string, as Brave's geoLocation does.
+// geoNameParts are the parts of a field name, in any case and without _
+// and -, whose field can hold a place written as one string, as Brave's
+// geoLocation does.
 var geoNameParts = []string{"geo", "coord", "latlng", "latlon"}
 
+var nameDashes = strings.NewReplacer("_", "", "-", "")
+
 func isGeoName(name string) bool {
-	n := strings.ToLower(name)
+	n := nameDashes.Replace(strings.ToLower(name))
 	for _, p := range geoNameParts {
 		if strings.Contains(n, p) {
 			return true
@@ -31,50 +35,131 @@ func isGeoName(name string) bool {
 	return false
 }
 
-// geoPairRe is a whole value of two decimal numbers joined by x, a comma,
-// a semicolon, | or a space. Its group is the separator, with the spaces
-// round it.
-var geoPairRe = regexp.MustCompile(`^[-+]?\d+\.\d+(\s*[xX,;|]\s*|\s+)[-+]?\d+\.\d+$`)
+// Parts of the pair patterns. A geo field's numbers may be whole or
+// decimal; a pair in the report has two or more decimals each. Between
+// the two numbers stands x, a comma, a semicolon, |, ~, /, _, : or +, with
+// spaces round it or not, spaces alone, or %2C, %7C or %20 in either case.
+const (
+	geoNum      = `[-+]?\d+(?:\.\d+)?`
+	reportNum   = `[-+]?\d{1,3}\.\d{2,}`
+	pairSep     = `\s*[xX,;|~/_:+]\s*|\s+|%(?i:2C|7C|20)`
+	urlPairSep  = `[xX,;|~/_:+]|%(?i:2C|7C|20)`
+	maxGeoValue = 180 // the most either number of a geo field's pair may be
+)
+
+// geoPairRe is a whole value of two numbers joined by a separator. Its
+// groups are the first number, the separator and the second number.
+var geoPairRe = regexp.MustCompile(`^(` + geoNum + `)(` + pairSep + `)(` + geoNum + `)$`)
+
+// geoArrayRe is an array of exactly two numbers at the start of a text. Its
+// groups are the two numbers.
+var geoArrayRe = regexp.MustCompile(`^\[\s*(` + geoNum + `)\s*,\s*(` + geoNum + `)\s*\]`)
 
 // eachGeoPairFix calls fn with every place written as one string in a geo
 // field, which becomes the coordinate value twice with the same separator:
-// geoLocation:"12.345x-67.890" becomes geoLocation:"0x0".
+// geoLocation:"12.345x-67.890" becomes geoLocation:"0x0". Both numbers must
+// be at most maxGeoValue in size, so a size such as 1920x1080 stays.
 func eachGeoPairFix(s string, fn func(fix)) {
 	eachField(s, isGeoName, func(_ string, v span) {
-		if m := geoPairRe.FindStringSubmatch(v.text(s)); m != nil {
-			fn(fix{v, CoordValue + m[1] + CoordValue})
+		m := geoPairRe.FindStringSubmatch(v.text(s))
+		if m != nil && within(m[1], maxGeoValue) && within(m[3], maxGeoValue) {
+			fn(fix{v, CoordValue + m[2] + CoordValue})
 		}
 	})
 }
 
-// coordPairRe is a quoted value that is nothing but two decimal numbers of
-// two or more decimals each, joined as in geoPairRe. Its groups are the
-// opening quote, the two numbers and the closing quote.
-var coordPairRe = regexp.MustCompile(`(\\?["'])([-+]?\d{1,3}\.\d{2,})(?:\s*[xX,;|]\s*|\s+)([-+]?\d{1,3}\.\d{2,})(\\?["'])`)
+// eachGeoArrayFix calls fn with each number of every array of exactly two
+// numbers in a geo field, each of which becomes the coordinate value:
+// geoLocation:[12.345,-67.890] becomes geoLocation:[0,0]. The limit of
+// eachGeoPairFix holds here too.
+func eachGeoArrayFix(s string, fn func(fix)) {
+	for _, m := range fieldRe.FindAllStringSubmatchIndex(s, -1) {
+		if group(s, m, 1) != group(s, m, 3) || !isGeoName(group(s, m, 2)) {
+			continue
+		}
+		a := geoArrayRe.FindStringSubmatchIndex(s[m[1]:])
+		if a == nil || !within(s[m[1]+a[2]:m[1]+a[3]], maxGeoValue) || !within(s[m[1]+a[4]:m[1]+a[5]], maxGeoValue) {
+			continue
+		}
+		fn(fix{span{m[1] + a[2], m[1] + a[3]}, CoordValue})
+		fn(fix{span{m[1] + a[4], m[1] + a[5]}, CoordValue})
+	}
+}
 
-// CoordPairs lists the quoted values in body that look like a place
-// written as one string, by the name that stands before them ("?" when
-// there is none): two decimal numbers of two or more decimals each, the
-// first within 90 and the second within 180, joined as a geo field's are.
+// ServingSiteValue replaces Bing's serving-site code.
+const ServingSiteValue = "XXXX00"
+
+// servingSiteRe is the value of Bing's serving-site code: 3 to 8 capital
+// letters and digits.
+var servingSiteRe = regexp.MustCompile(`^[A-Z0-9]{3,8}$`)
+
+// eachServingSiteFix calls fn with the value of every field named exactly
+// DA whose quoted value is a serving-site code. Bing's settings carry the
+// code of the data centre that answered (_G={…,DA:"…",…}), which says
+// roughly where a request came in; it becomes ServingSiteValue.
+func eachServingSiteFix(s string, fn func(fix)) {
+	eachField(s, func(name string) bool { return name == "DA" }, func(_ string, v span) {
+		if v.start > 0 && (s[v.start-1] == '"' || s[v.start-1] == '\'') && servingSiteRe.MatchString(v.text(s)) {
+			fn(fix{v, ServingSiteValue})
+		}
+	})
+}
+
+var (
+	// coordPairRe is a quoted value that is nothing but a pair. Its groups
+	// are the opening quote, the two numbers and the closing quote.
+	coordPairRe = regexp.MustCompile(`(\\?["'])(` + reportNum + `)(?:` + pairSep + `)(` + reportNum + `)(\\?["'])`)
+	// coordParamRe is a URL parameter whose value starts with a pair. Its
+	// groups are the name and the two numbers; the value must end there.
+	coordParamRe = regexp.MustCompile(`[?&;]([A-Za-z_][A-Za-z0-9_.-]*)=(` + reportNum + `)(?:` + urlPairSep + `)(` + reportNum + `)`)
+	// coordArrayRe is an array of exactly two numbers. Its groups are the
+	// two numbers.
+	coordArrayRe = regexp.MustCompile(`\[\s*(` + reportNum + `)\s*,\s*(` + reportNum + `)\s*\]`)
+)
+
+// CoordPairs lists the values in body that look like a place written as
+// one string, by the name that stands before them ("?" when there is none
+// before a quoted value): two decimal numbers of two or more decimals
+// each, the first within 90 and the second within 180, as a quoted value
+// joined as a geo field's are, as the whole value of a URL parameter, or as
+// an array of exactly two numbers under a name that is not a geo name.
 // Sizes and ratios can look the same, so they are reported, not masked: a
 // person decides. Kinds come with the most frequent first.
 func CoordPairs(body []byte) []OpaqueKind {
 	s := string(body)
 	counts := map[string]int{}
 	for _, m := range coordPairRe.FindAllStringSubmatchIndex(s, -1) {
-		if group(s, m, 1) != group(s, m, 4) || !within(group(s, m, 2), 90) || !within(group(s, m, 3), 180) {
-			continue
+		if group(s, m, 1) == group(s, m, 4) && isPlacePair(group(s, m, 2), group(s, m, 3)) {
+			counts[nameBefore(s, m[3])]++
 		}
-		// The name before the value, with the backslashes of escaped
-		// quotes left out.
-		before := strings.ReplaceAll(s[max(0, m[3]-40):m[3]], `\`, "")
-		name := "?"
-		if k := nameBeforeRe.FindStringSubmatch(before); k != nil {
-			name = k[1]
+	}
+	for _, m := range coordParamRe.FindAllStringSubmatchIndex(s, -1) {
+		ends := m[1] == len(s) || strings.IndexByte("&#\"' \t\r\n", s[m[1]]) >= 0
+		if ends && isPlacePair(group(s, m, 2), group(s, m, 3)) {
+			counts[group(s, m, 1)]++
 		}
-		counts[name]++
+	}
+	for _, m := range coordArrayRe.FindAllStringSubmatchIndex(s, -1) {
+		name := nameBefore(s, m[0])
+		if name != "?" && !isGeoName(name) && isPlacePair(group(s, m, 1), group(s, m, 2)) {
+			counts[name]++
+		}
 	}
 	return sortedKinds(counts)
+}
+
+// isPlacePair reports a latitude and a longitude: the first within 90, the
+// second within 180.
+func isPlacePair(lat, lon string) bool { return within(lat, 90) && within(lon, 180) }
+
+// nameBefore returns the name that stands before s[at:], with the
+// backslashes of escaped quotes left out, or "?".
+func nameBefore(s string, at int) string {
+	before := strings.ReplaceAll(s[max(0, at-40):at], `\`, "")
+	if k := nameBeforeRe.FindStringSubmatch(before); k != nil {
+		return k[1]
+	}
+	return "?"
 }
 
 // within reports a number whose size is at most limit.

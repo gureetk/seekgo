@@ -277,8 +277,12 @@ func TestCaptureWritesRawAndScrubbed(t *testing.T) {
 	if n := strings.Count(errOut.String(), "base64 JSON blocks: 1, 1 changed; random values left: 2 (1x data-settings, 1x data-x); look at each kind before sharing; coordinate pairs left: none\n"); n != 5 {
 		t.Errorf("listed %d times, want 5:\n%s", n, errOut.String())
 	}
-	if !strings.Contains(errOut.String(), "scrubbed bodies (safe to share): ") {
-		t.Errorf("the closing line does not call the folder safe to share:\n%s", errOut.String())
+	// The closing line calls no folder safe: a person reads the lines.
+	if want := "scrubbed bodies: " + filepath.Join(cfg.out, "scrubbed") + "; read each page's line above before sharing\n"; !strings.HasSuffix(errOut.String(), want) {
+		t.Errorf("the closing line is not %q:\n%s", want, errOut.String())
+	}
+	if strings.Contains(errOut.String(), "safe to share") {
+		t.Errorf("the output still calls something safe to share:\n%s", errOut.String())
 	}
 }
 
@@ -297,11 +301,11 @@ func TestCaptureReportsAdsAndCoordinatePairs(t *testing.T) {
 	if n := strings.Count(out, "; coordinate pairs left: 1 (1x data-center); look at each before sharing; ads: 1, chosen by place: do not share this page\n"); n != 5 {
 		t.Errorf("listed %d times, want 5:\n%s", n, out)
 	}
-	if strings.Contains(out, "(safe to share)") {
-		t.Errorf("the closing line still calls the folder safe to share:\n%s", out)
+	if strings.Contains(out, "safe to share") {
+		t.Errorf("the output still calls something safe to share:\n%s", out)
 	}
-	if !strings.Contains(out, "do not share bing_web.html, bing_web_none.html, bing_images.html, bing_images_p2.html, bing_images_none.html: they hold ads chosen by place") {
-		t.Errorf("the closing line does not name the pages with ads:\n%s", out)
+	if want := "; read each page's line above before sharing; do not share bing_web.html, bing_web_none.html, bing_images.html, bing_images_p2.html, bing_images_none.html: they hold ads chosen by place\n"; !strings.HasSuffix(out, want) {
+		t.Errorf("the closing line does not end with %q:\n%s", want, out)
 	}
 	if _, err := os.Stat(filepath.Join(cfg.out, "scrubbed", "bing_web.html")); err != nil {
 		t.Errorf("a page with an ad was not written: %v", err)

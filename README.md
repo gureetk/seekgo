@@ -679,18 +679,21 @@ sha256sum -c fetchfixtures-linux-$ARCH.sha256 && chmod +x fetchfixtures-linux-$A
 ./fetchfixtures-linux-$ARCH -probe
 
 # Save fixtures: raw/ keeps the responses and headers on this host,
-# scrubbed/ holds bodies that are safe to share.
+# scrubbed/ holds the scrubbed bodies; read the report before sharing any.
 ./fetchfixtures-linux-$ARCH -out fixtures -hide "YourTown,YourISP"
 ```
 
 The scrub replaces every public IP address, every cookie value a server
 set, session tokens and the places engines guess for the host, and fails
-the run if anything is left. Each page's report line also counts the
-quoted pairs of numbers that look like a place under a name the scrub does
-not know (`coordinate pairs left`), which a size or a ratio can resemble,
-so look at each, and the ads on a Bing page (`ads`), which are chosen by
-where the request came from: such a page is named in the closing line and
-is not shared. For Mojeek, a capture runs the handshake
+the run if one it knows of is left. It cannot know every shape an engine
+uses, so the tool calls no page safe: read each page's report line before
+sharing it. The line lists the random-looking values left (`random values
+left`); the pairs of numbers that look like a place under a name the scrub
+does not know (`coordinate pairs left`), in a quoted value, a URL
+parameter or an array, which a size or a ratio can resemble, so look at
+each; and the ads on a Bing page (`ads`), which are chosen by where the
+request came from: such a page is named in the closing line and is not
+shared. For Mojeek, a capture runs the handshake
 once, with the server's solver, and sends Mojeek's three searches with its
 token, at least `-mojeek-delay` (30s) apart. The token is never printed and
 never written to scrubbed/. The probe's `mojeek verify` row runs a whole

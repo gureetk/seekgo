@@ -110,7 +110,9 @@ type fix struct {
 }
 
 // replaceFixes writes the replacements that find reports, in one pass. A
-// span that overlaps one already written is skipped.
+// span that overlaps one already written is skipped; of two that start
+// together, the longer is written, so a whole geo pair wins over a keyed
+// coordinate inside it.
 func replaceFixes(s string, find func(func(fix))) string {
 	var fixes []fix
 	find(func(f fix) {
@@ -121,7 +123,12 @@ func replaceFixes(s string, find func(func(fix))) string {
 	if len(fixes) == 0 {
 		return s
 	}
-	slices.SortFunc(fixes, func(a, b fix) int { return a.start - b.start })
+	slices.SortFunc(fixes, func(a, b fix) int {
+		if a.start != b.start {
+			return a.start - b.start
+		}
+		return b.end - a.end
+	})
 	var b strings.Builder
 	last := 0
 	for _, f := range fixes {
@@ -138,8 +145,9 @@ func replaceFixes(s string, find func(func(fix))) string {
 
 // eachPlaceFix calls fn with every place value of s and its fixed value:
 // the place fields, the data-lat, data-lon and data-disp of Bing's g_EfLoc,
-// every keyed decimal coordinate, and a place written as one string in a
-// geo field (see shapes.go). A coordinate becomes 0, without its sign.
+// every keyed decimal coordinate, a place written as one string or as an
+// array of two numbers in a geo field, and Bing's serving-site code (see
+// shapes.go). A coordinate becomes 0, without its sign.
 func eachPlaceFix(s string, fn func(fix)) {
 	eachField(s, isPlaceField, func(name string, v span) {
 		if repl, ok := placeValue(name, v.text(s)); ok {
@@ -155,4 +163,6 @@ func eachPlaceFix(s string, fn func(fix)) {
 	})
 	eachLatLong(s, func(v span) { fn(fix{v, CoordValue}) })
 	eachGeoPairFix(s, fn)
+	eachGeoArrayFix(s, fn)
+	eachServingSiteFix(s, fn)
 }

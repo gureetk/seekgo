@@ -5,9 +5,10 @@
 //
 // It writes two folders under -out: raw/, the responses with their
 // headers, which stay on the host, and scrubbed/, bodies with addresses,
-// cookie values, session tokens and places removed, which are safe to
-// share. A body that still holds one after the scrub is not written, and
-// the run fails. For each body it writes, it lists the random-looking
+// cookie values, session tokens and places removed. A body that still
+// holds one after the scrub is not written, and the run fails. No folder
+// is called safe to share: the report line of each page says what a
+// person must look at first. For each body it writes, it lists the random-looking
 // values still in it, by the name before each kind, so that a person looks
 // at each kind before the page is shared, and counts the base64 blocks that
 // hold JSON, which the scrub decodes and scrubs too. It also counts quoted
@@ -682,12 +683,14 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 		}
 		fmt.Fprintf(cfg.stderr, "%-26s %s\n", p.Name, line)
 	}
+	// No folder is called safe: twice a scrubbed page held something the
+	// scrub did not know, so a person reads each page's line.
 	fmt.Fprintf(cfg.stderr, "raw responses (keep on this host): %s\n", rawDir)
-	if len(withAds) == 0 {
-		fmt.Fprintf(cfg.stderr, "scrubbed bodies (safe to share): %s\n", scrubbedDir)
-	} else {
-		fmt.Fprintf(cfg.stderr, "scrubbed bodies: %s; do not share %s: they hold ads chosen by place\n", scrubbedDir, strings.Join(withAds, ", "))
+	closing := fmt.Sprintf("scrubbed bodies: %s; read each page's line above before sharing", scrubbedDir)
+	if len(withAds) > 0 {
+		closing += fmt.Sprintf("; do not share %s: they hold ads chosen by place", strings.Join(withAds, ", "))
 	}
+	fmt.Fprintln(cfg.stderr, closing)
 	if len(failed) > 0 {
 		return fmt.Errorf("%d of %d failed: %s", len(failed), len(captured), strings.Join(failed, ", "))
 	}
