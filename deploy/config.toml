@@ -47,9 +47,11 @@ rate = "20/m"
 # built-in current Firefox on Linux.
 user_agent = ""
 # http://, https://, socks5:// or socks5h:// proxy for every engine
-# request. Empty means a direct connection.
+# request. Empty means a direct connection. The image proxy does not use
+# it: thumbnails are fetched directly from the image hosts.
 proxy = ""
-# Reach the engines over IPv4 only.
+# Reach the engines over IPv4 only. This does not apply to the image
+# proxy's fetches either.
 force_ipv4 = false
 
 # Each engine: enabled, its weight in the score ranking, the client mode

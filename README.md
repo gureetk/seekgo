@@ -7,8 +7,8 @@ its templates embedded.
 
 Status: early development. Web search asks Bing, DuckDuckGo and Mojeek
 (and Startpage, if you turn it on), and image search asks Bing and Brave, with thumbnails loaded through
-Seekgo's own image proxy. Preferences, the API key and the per-visitor
-rate limits come in later milestones.
+Seekgo's own image proxy. Preferences, an API key for the JSON answer and
+per-visitor rate limits are in, and described below.
 
 ## Test builds
 
@@ -60,8 +60,11 @@ token, at least `-mojeek-delay` (30s) apart. The token is never printed and
 never written to scrubbed/. The probe's `mojeek verify` row runs a whole
 handshake in each client mode, and the `startpage web` row runs
 Startpage's own handshake before its search. Brave is captured for image
-search only, on the plain client. `-engine brave,bing` limits the run, and
-`-help` lists the other flags. If an engine fails in every mode but works
+search only, on the plain client. A capture writes only the pages of the
+tool's own targets. The other pages in `testdata` stay as committed: the
+block pages, the hand-made ones, Bing's Chrome-client page, Bing web's
+page asked with `first=11`, and Startpage's pages. `-engine brave,bing`
+limits the run, and `-help` lists the other flags. If an engine fails in every mode but works
 in a browser on the same IP, `scripts/ref_probe.py <engine>` sends the same
 request with curl_cffi (see its header for setup).
 
@@ -204,8 +207,9 @@ systemd (an Alpine LXC, for example) the state can stay `starting`, and
   `main`.
 - Set `SEEKGO_SECRET` (16 characters or more) in the `environment:` block.
   Without it, the key is random at each start and proxied image URLs stop
-  working after a restart. Every other setting has a `SEEKGO_` variable
-  too; the [Config](#config) section lists them.
+  working after a restart. Eleven more settings have a `SEEKGO_` variable;
+  the [Config](#config) section lists them. Any other setting needs a
+  config file: turning Startpage on or Mojeek off, or changing `[limits]`.
 - To use a config file, uncomment the `config.toml` line under `volumes:`.
   The file must be readable by everyone (`chmod 0644`), because the image
   runs as user 65532.
@@ -281,7 +285,9 @@ Pages: `/` (home), `/search?q=…` (web results from the enabled engines;
 add `&categories=images` for images), `/healthz` (returns `ok`), `/opensearch.xml` (lets a
 browser add Seekgo as a search engine), `/img` (the image proxy: it serves
 only thumbnail URLs that Seekgo signed with `server.secret`, and refuses
-private, loopback and link-local addresses and ports other than 80 and 443).
+private, loopback and link-local addresses and ports other than 80 and 443),
+`/engines` (each engine's health, see [Config](#config)) and `/preferences`
+(see [Preferences](#preferences)).
 
 With Mojeek enabled, Seekgo contacts Mojeek when it starts and about once
 an hour for a new token, also when nobody searches; `[engines.mojeek]
@@ -352,7 +358,11 @@ machine, listen on `0.0.0.0:8087` or the host's LAN address.
 sent by the image proxy; empty means a current Firefox on Linux), `proxy`
 (an `http://`, `https://`, `socks5://` or `socks5h://` URL; empty means a
 direct connection) and `force_ipv4` (`true` makes engine requests use IPv4
-only).
+only). Both are for the requests to the engines only. **The image proxy
+fetches thumbnails directly**, from the engines' image hosts and
+Wikimedia's: not through `outbound.proxy`, and `force_ipv4` does not apply
+to them. A proxy set to hide this server's address from the engines does
+not hide it from those image hosts.
 
 `outbound.rate` (default `"20/m"`; also `/s` and `/h`) caps the searches
 sent to each engine, with a burst of 5. An engine that has used its share
@@ -393,13 +403,17 @@ suspension) and `cap`:
 | `[health.parse]` (also 4xx other than 403 and 429) | 3 | 10m | 1h |
 
 `/engines` shows each engine's state, when a suspension ends, the last
-error (without the search text), the success rate and median latency of
-its latest searches, and a warning when it keeps finding nothing while
-another engine has results, which can be a soft block. A suspended
-engine has a Retry now button, which clears the suspension. The button
-works only from Seekgo's own pages: behind a reverse proxy, pass the
-original `Host` header on, or list the proxy in `trusted_proxies` and
-send `X-Forwarded-Host`.
+error, the success rate and median latency of its latest searches, and a
+warning when it keeps finding nothing while another engine has results,
+which can be a soft block. Of the last error it shows the outcome (such as
+`timeout` or `parse error`), the HTTP status when there was one, and the
+time, and nothing else: the error's full text can hold this server's
+addresses, so it is only in the log, at warn level, with the search text
+cut out. A suspended engine has a Retry now button, which clears the
+suspension. `/engines` is open to every visitor, so anyone who can reach
+the server can press it. The button works only from Seekgo's own pages:
+behind a reverse proxy, pass the original `Host` header on, or list the
+proxy in `trusted_proxies` and send `X-Forwarded-Host`.
 
 To debug a parser, set `search.save_failed_pages = true` (default
 `false`). Each page an engine's parser does not understand is then saved
@@ -430,7 +444,8 @@ fetches at most 8 images at a time and 6 from one host, which is what a
 browser allows itself; Brave's thumbnails all come from one host. It
 takes no picture over 2 MB. Bing gets the safe-search level as `adlt`,
 as its web search does, and Brave gets it in its `safesearch` cookie.
-The level is `moderate` until the preferences page arrives.
+The level is `moderate` unless the visitor's preferences or the
+`safesearch` parameter say otherwise.
 
 A first page can hold about 230 pictures. `search.images_max` (default
 `0`, no limit) is the most one images page shows: above 0, the page
@@ -573,7 +588,9 @@ concurrent = 8       # searches that ask engines at the same time
 error for `format=json`), and `/img` a bare 429. The limit is checked
 before the API key and before any engine is asked. A search answered
 from the cache takes no place under `concurrent`; one that finds no free
-place waits up to 2 seconds, then gets 503 with `Retry-After`. An address
+place waits up to 2 seconds, then gets 503 with `Retry-After`. A search
+whose visitor has left runs on to fill the cache, and no longer holds a
+place under `concurrent`. An address
 is forgotten after 10 minutes without a request, and the table holds
 20,000 addresses at most.
 

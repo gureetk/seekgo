@@ -411,8 +411,8 @@ func (s *Server) logSearch(q engine.Query, res *search.Results, shared bool, too
 }
 
 // errText is err's message, without the search text unless
-// server.log_queries is on. A *url.Error gives only its cause, since its
-// URL holds the query.
+// server.log_queries is on. A *url.Error then has "[url]" in the place of
+// its URL, which holds the query (search.RedactError).
 func (s *Server) errText(err error, text string) string {
 	if s.cfg.Server.LogQueries {
 		return err.Error()
