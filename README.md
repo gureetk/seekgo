@@ -1,72 +1,23 @@
-# Seekgo
+<h1>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+<img src="docs/logo-light.svg" alt="Seekgo" height="64">
+</picture>
+</h1>
 
 A small, private metasearch engine written in Go. It sends your query to
 several search engines, merges the results and shows them without
 JavaScript, trackers or third-party requests. It is one static binary with
 its templates embedded.
 
-Status: early development. Web search asks Bing, DuckDuckGo and Mojeek
-(and Startpage, if you turn it on), and image search asks Bing and Brave, with thumbnails loaded through
-Seekgo's own image proxy. Preferences, an API key for the JSON answer and
-per-visitor rate limits are in, and described below.
+The first release searches the web with Bing, DuckDuckGo and Mojeek (and
+Startpage, if you turn it on) and searches images with Bing and Brave,
+with the thumbnails loaded through Seekgo's own image proxy. It also has
+infoboxes for sums, unit conversions and, once you set a contact,
+Wikipedia, a JSON API, preferences and a rate limit for each visitor.
 
-## Test builds
-
-Every push to `main` publishes static binaries for linux/amd64 and
-linux/arm64, with SHA-256 files, to the rolling
-[`dev` pre-release](https://github.com/gureetk/seekgo/releases/tag/dev).
-It is replaced on each push and is not a release. It also holds the `.apk`
-files, `install.sh` and `compose.yaml`, and the image `ghcr.io/gureetk/seekgo:dev`
-is built from the same binaries. A tag of the form `vX.Y.Z` publishes a
-release the same way, with the version in the binary, the `.apk` and the
-image labels; see [Install](#install).
-
-The binaries are built from the release dependency set: `go.mod` with the
-upgrades in [`deploy/release-upgrades.txt`](deploy/release-upgrades.txt)
-applied, using the current stable Go. `go.mod` itself stays buildable with
-Go 1.24. CI tests both sets and scans the release set with `govulncheck`.
-
-```sh
-ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
-wget https://github.com/gureetk/seekgo/releases/download/dev/seekgo-linux-$ARCH \
-     https://github.com/gureetk/seekgo/releases/download/dev/seekgo-linux-$ARCH.sha256
-sha256sum -c seekgo-linux-$ARCH.sha256 && chmod +x seekgo-linux-$ARCH
-```
-
-## Engine probe and fixtures
-
-`fetchfixtures` is published next to `seekgo` in the `dev` pre-release. It
-sends each engine's real requests with the client that engine uses.
-
-```sh
-ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
-wget https://github.com/gureetk/seekgo/releases/download/dev/fetchfixtures-linux-$ARCH \
-     https://github.com/gureetk/seekgo/releases/download/dev/fetchfixtures-linux-$ARCH.sha256
-sha256sum -c fetchfixtures-linux-$ARCH.sha256 && chmod +x fetchfixtures-linux-$ARCH
-
-# One request per engine and category in every client mode, as a table.
-./fetchfixtures-linux-$ARCH -probe
-
-# Save fixtures: raw/ keeps the responses and headers on this host,
-# scrubbed/ holds bodies that are safe to share.
-./fetchfixtures-linux-$ARCH -out fixtures -hide "YourTown,YourISP"
-```
-
-The scrub replaces every public IP address, every cookie value a server
-set, session tokens and the places engines guess for the host, and fails
-the run if anything is left. For Mojeek, a capture runs the handshake
-once, with the server's solver, and sends Mojeek's three searches with its
-token, at least `-mojeek-delay` (30s) apart. The token is never printed and
-never written to scrubbed/. The probe's `mojeek verify` row runs a whole
-handshake in each client mode, and the `startpage web` row runs
-Startpage's own handshake before its search. Brave is captured for image
-search only, on the plain client. A capture writes only the pages of the
-tool's own targets. The other pages in `testdata` stay as committed: the
-block pages, the hand-made ones, Bing's Chrome-client page, Bing web's
-page asked with `first=11`, and Startpage's pages. `-engine brave,bing`
-limits the run, and `-help` lists the other flags. If an engine fails in every mode but works
-in a browser on the same IP, `scripts/ref_probe.py <engine>` sends the same
-request with curl_cffi (see its header for setup).
+Engines change their pages; when one does, that engine fails until Seekgo
+is updated, and `/engines` shows which.
 
 ## Install
 
@@ -74,10 +25,7 @@ Pick one. Each has its own upgrade and remove steps below. A release (made
 by a version tag such as `v1.2.3`) holds the binaries for linux/amd64 and
 linux/arm64, a `.apk` for each, `install.sh`, `compose.yaml` and one
 `SHA256SUMS`; the container image is `ghcr.io/gureetk/seekgo`, tagged with
-the version and `latest`. Until the first release exists, use the rolling
-`dev` pre-release in the commands below (see [Test builds](#test-builds)):
-replace `releases/latest/download` with `releases/download/dev`, and in the
-container, the tag `dev` for `latest`.
+the version and `latest`.
 
 ### Alpine LXC or host: the .apk
 
@@ -691,6 +639,66 @@ sh measure.sh http://127.0.0.1:8087 "your own" "search texts"
 
 A second run with the same texts is answered from the caches, so give
 other texts to measure again.
+
+## Development
+
+### Test builds
+
+Every push to `main` publishes static binaries for linux/amd64 and
+linux/arm64, with SHA-256 files, to the rolling
+[`dev` pre-release](https://github.com/gureetk/seekgo/releases/tag/dev).
+It is replaced on each push and is not a release. It also holds the `.apk`
+files, `install.sh` and `compose.yaml`, and the image `ghcr.io/gureetk/seekgo:dev`
+is built from the same binaries. A tag of the form `vX.Y.Z` publishes a
+release the same way, with the version in the binary, the `.apk` and the
+image labels; see [Install](#install).
+
+The binaries are built from the release dependency set: `go.mod` with the
+upgrades in [`deploy/release-upgrades.txt`](deploy/release-upgrades.txt)
+applied, using the current stable Go. `go.mod` itself stays buildable with
+Go 1.24. CI tests both sets and scans the release set with `govulncheck`.
+
+```sh
+ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+wget https://github.com/gureetk/seekgo/releases/download/dev/seekgo-linux-$ARCH \
+     https://github.com/gureetk/seekgo/releases/download/dev/seekgo-linux-$ARCH.sha256
+sha256sum -c seekgo-linux-$ARCH.sha256 && chmod +x seekgo-linux-$ARCH
+```
+
+### Engine probe and fixtures
+
+`fetchfixtures` is published next to `seekgo` in the `dev` pre-release. It
+sends each engine's real requests with the client that engine uses.
+
+```sh
+ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+wget https://github.com/gureetk/seekgo/releases/download/dev/fetchfixtures-linux-$ARCH \
+     https://github.com/gureetk/seekgo/releases/download/dev/fetchfixtures-linux-$ARCH.sha256
+sha256sum -c fetchfixtures-linux-$ARCH.sha256 && chmod +x fetchfixtures-linux-$ARCH
+
+# One request per engine and category in every client mode, as a table.
+./fetchfixtures-linux-$ARCH -probe
+
+# Save fixtures: raw/ keeps the responses and headers on this host,
+# scrubbed/ holds bodies that are safe to share.
+./fetchfixtures-linux-$ARCH -out fixtures -hide "YourTown,YourISP"
+```
+
+The scrub replaces every public IP address, every cookie value a server
+set, session tokens and the places engines guess for the host, and fails
+the run if anything is left. For Mojeek, a capture runs the handshake
+once, with the server's solver, and sends Mojeek's three searches with its
+token, at least `-mojeek-delay` (30s) apart. The token is never printed and
+never written to scrubbed/. The probe's `mojeek verify` row runs a whole
+handshake in each client mode, and the `startpage web` row runs
+Startpage's own handshake before its search. Brave is captured for image
+search only, on the plain client. A capture writes only the pages of the
+tool's own targets. The other pages in `testdata` stay as committed: the
+block pages, the hand-made ones, Bing's Chrome-client page, Bing web's
+page asked with `first=11`, and Startpage's pages. `-engine brave,bing`
+limits the run, and `-help` lists the other flags. If an engine fails in every mode but works
+in a browser on the same IP, `scripts/ref_probe.py <engine>` sends the same
+request with curl_cffi (see its header for setup).
 
 ## Licence
 
