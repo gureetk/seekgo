@@ -615,8 +615,13 @@ from the server's config. Save keeps the choices in one cookie,
 `seekgo_prefs`, which holds only the values that differ from the
 defaults (`Path=/`, one year, `HttpOnly`, `SameSite=Lax`, and `Secure`
 over HTTPS); Reset deletes it. Nothing is kept on the server. The form
-only works from this server's own pages. The `safesearch` and `engines`
-parameters win over the cookie, and `format=json` never reads it.
+only works from this server's own pages, so the forms need the browser to
+send `Sec-Fetch-Site`, `Origin` or `Referer`: a browser or an extension
+that strips all three cannot save preferences. For that, the two pages
+with a checked form, `/preferences` and `/engines`, send
+`Referrer-Policy: same-origin`; every other page sends `no-referrer`. The
+`safesearch` and `engines` parameters win over the cookie, and
+`format=json` never reads it.
 
 - **Search method POST** makes every search form post, and turns the
   page numbers and the All and Images tabs into small forms, so the

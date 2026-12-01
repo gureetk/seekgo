@@ -102,7 +102,7 @@ func TestEnginesPageShowsSuspensions(t *testing.T) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
-	checkSecurityHeaders(t, w)
+	checkSecurityHeadersWith(t, w, "same-origin")
 	checkNoScriptOrInlineStyle(t, body)
 }
 

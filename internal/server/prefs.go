@@ -214,6 +214,8 @@ func (s *Server) chromeFor(r *http.Request) chrome { return s.prefsFor(r).chrome
 type headData struct {
 	Title string
 	Theme string
+	// Referrer is the page's Referrer-Policy, for its meta.
+	Referrer string
 }
 
 // barData is what the "bar" templates take.
@@ -239,8 +241,14 @@ type navParam struct{ Name, Value string }
 
 // frameFuncs are the template functions that build those.
 var frameFuncs = map[string]any{
-	"head": func(title string, c chrome) headData { return headData{Title: title, Theme: c.Theme} },
-	"bar":  func(query string, c chrome) barData { return barData{Query: query, Post: c.Post} },
+	"head": func(title string, c chrome) headData {
+		return headData{Title: title, Theme: c.Theme, Referrer: ReferrerPolicy}
+	},
+	// formhead is head for the two pages that hold a checked form.
+	"formhead": func(title string, c chrome) headData {
+		return headData{Title: title, Theme: c.Theme, Referrer: ReferrerPolicyForms}
+	},
+	"bar": func(query string, c chrome) barData { return barData{Query: query, Post: c.Post} },
 	"nav": func(query string, images bool, p pager, c chrome, repeat []navParam) navData {
 		return navData{Query: query, Images: images, Pages: p, Post: c.Post, Repeat: repeat}
 	},

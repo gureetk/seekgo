@@ -27,12 +27,14 @@ func (s *Server) checkForm(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // fromThisSite reports whether a form post came from a page of this
-// server. The Origin header, or without one the Referer, must name the
-// host the request was sent to. Every page sends Referrer-Policy:
-// no-referrer, so browsers send Origin: null with a form post even from
-// this server's own pages; a Sec-Fetch-Site of same-origin is accepted
-// for that, and a cross-site or same-site one is refused. A post with
-// none of these headers is refused.
+// server. A Sec-Fetch-Site of same-origin is accepted, and a cross-site or
+// same-site one is refused. Browsers send it only to HTTPS and to
+// localhost, so without it the Origin header, or without one the Referer,
+// must name the host the request was sent to. The two pages that hold a
+// checked form send Referrer-Policy: same-origin for that: under
+// no-referrer, which every other page sends, a browser sends Origin: null
+// with a form post even from this server's own pages. A post with none of
+// these headers is refused.
 func (s *Server) fromThisSite(r *http.Request) bool {
 	switch r.Header.Get("Sec-Fetch-Site") {
 	case "same-origin":
