@@ -154,18 +154,41 @@ func parseTemplates(cat *i18n.Catalog) (*template.Template, error) {
 // Handler returns the server's full handler chain.
 func (s *Server) Handler() http.Handler { return s.handler }
 
-// Serve serves on ln until ctx is cancelled, then shuts down gracefully,
-// waiting up to ShutdownTimeout for in-flight requests.
-func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
-	srv := &http.Server{
+// minWriteTimeout is the write timeout of a server whose searches are
+// short, and writeMargin what a search may take beyond its engines'
+// answers and its wait for a place: the infobox, the ranking and writing
+// the page.
+const (
+	minWriteTimeout = 30 * time.Second
+	writeMargin     = 5 * time.Second
+)
+
+// writeTimeout is the time the server gives a request from its header to
+// the end of the answer: the larger of minWriteTimeout and what the longest
+// search takes, which is the wait for a place under limits.concurrent,
+// then search.timeout, then writeMargin. search.timeout may be a minute;
+// with a fixed 30 s a slow search was cut off before its page was written.
+func writeTimeout(cfg *config.Config) time.Duration {
+	return max(minWriteTimeout, slotWait+cfg.Search.Timeout.Std()+writeMargin)
+}
+
+// httpServer returns the HTTP server that Serve runs, with its limits.
+func (s *Server) httpServer() *http.Server {
+	return &http.Server{
 		Handler:           s.handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		WriteTimeout:      writeTimeout(s.cfg),
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
 	}
+}
+
+// Serve serves on ln until ctx is cancelled, then shuts down gracefully,
+// waiting up to ShutdownTimeout for in-flight requests.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	srv := s.httpServer()
 	s.engines.warm(s.log)
 	defer s.engines.close()
 	// The search cache drops what has expired once in every TTL, so that
