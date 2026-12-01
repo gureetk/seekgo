@@ -278,7 +278,6 @@ Environment variables override the file, and `-listen` overrides both:
 | `SEEKGO_LOG_LEVEL` | `server.log_level` |
 | `SEEKGO_LOG_QUERIES` | `server.log_queries` |
 | `SEEKGO_SEARCH_TIMEOUT` | `search.timeout` |
-| `SEEKGO_OUTBOUND_CLIENT` | `outbound.client` |
 | `SEEKGO_OUTBOUND_PROXY` | `outbound.proxy` |
 | `SEEKGO_IMGPROXY_CACHE_DIR` | `imgproxy.cache_dir` |
 | `SEEKGO_API_ENABLED` | `api.enabled` |

@@ -90,8 +90,7 @@ type SearchConfig struct {
 // OutboundConfig is the [outbound] section: how Seekgo reaches the
 // engines.
 type OutboundConfig struct {
-	Client string `toml:"client"`
-	Rate   string `toml:"rate"`
+	Rate string `toml:"rate"`
 	// UserAgent is the plain client's User-Agent, also sent by the image
 	// proxy. Empty means the built-in current Firefox on Linux.
 	UserAgent string `toml:"user_agent"`
@@ -117,12 +116,9 @@ type InfoboxConfig struct {
 }
 
 // EngineConfig is one [engines.<name>] section, with defaults applied.
-// An empty Client means the engine uses [outbound] client.
 type EngineConfig struct {
 	Enabled bool    `toml:"enabled"`
 	Weight  float64 `toml:"weight"`
-	Client  string  `toml:"client,omitempty"`
-	HTTP3   bool    `toml:"http3"`
 }
 
 // ImgproxyConfig is the [imgproxy] section.
@@ -212,8 +208,6 @@ const MaxSuspension = 30 * 24 * time.Hour
 type engineFile struct {
 	Enabled *bool    `toml:"enabled"`
 	Weight  *float64 `toml:"weight"`
-	Client  *string  `toml:"client"`
-	HTTP3   *bool    `toml:"http3"`
 }
 
 // fileConfig mirrors Config for decoding. Sections other than engines are
@@ -248,12 +242,11 @@ func Defaults() *Config {
 			CacheMB:      32,
 		},
 		Outbound: OutboundConfig{
-			Client: "plain",
-			Rate:   "20/m",
+			Rate: "20/m",
 		},
 		Engines: map[string]EngineConfig{
 			"bing": {Enabled: true, Weight: 1.0},
-			// Brave is for image search only (M10), on the plain client.
+			// Brave is for image search only (M10).
 			// Brave web is not in this version: its result links are
 			// encrypted per request.
 			"brave":      {Enabled: true, Weight: 1.0},
@@ -342,7 +335,8 @@ func findFile(flagPath string, getenv func(string) string) (string, error) {
 }
 
 // parse decodes a TOML document over base. Keys Seekgo does not know are
-// an error.
+// an error, and so are the removed ones, with a hint that their lines can
+// go.
 func parse(data []byte, base *Config) (*Config, error) {
 	fc := fileConfig{
 		Server:   base.Server,
@@ -360,10 +354,16 @@ func parse(data []byte, base *Config) (*Config, error) {
 	}
 	if undec := md.Undecoded(); len(undec) > 0 {
 		keys := make([]string, len(undec))
+		removed := false
 		for i, k := range undec {
 			keys[i] = k.String()
+			removed = removed || removedKey(k)
 		}
-		return nil, fmt.Errorf("unknown key(s): %s", strings.Join(keys, ", "))
+		err := fmt.Errorf("unknown key(s): %s", strings.Join(keys, ", "))
+		if removed {
+			err = fmt.Errorf("%w (%s)", err, removedHint)
+		}
+		return nil, err
 	}
 
 	cfg := &Config{
@@ -392,15 +392,27 @@ func parse(data []byte, base *Config) (*Config, error) {
 		if f.Weight != nil {
 			e.Weight = *f.Weight
 		}
-		if f.Client != nil {
-			e.Client = *f.Client
-		}
-		if f.HTTP3 != nil {
-			e.HTTP3 = *f.HTTP3
-		}
 		cfg.Engines[name] = e
 	}
 	return cfg, nil
+}
+
+// removedHint follows the unknown keys when one of them is a removed key.
+const removedHint = "the client and http3 settings were removed: every engine uses the one built-in client now, so their lines can be deleted"
+
+// removedKey reports whether k is a key that earlier versions took and
+// this one does not: [outbound] client and [engines.<name>] client and
+// http3. They chose the Chrome-imitating client and HTTP/3 for it, which
+// no engine used, so the client left the repo with them (M19). A config
+// that still holds one is refused like any unknown key.
+func removedKey(k toml.Key) bool {
+	switch {
+	case len(k) == 2 && k[0] == "outbound":
+		return k[1] == "client"
+	case len(k) == 3 && k[0] == "engines":
+		return k[2] == "client" || k[2] == "http3"
+	}
+	return false
 }
 
 // EnvOverride is one environment variable that overrides a config key.
@@ -436,10 +448,6 @@ var EnvOverrides = []EnvOverride{
 	}},
 	{"SEEKGO_SEARCH_TIMEOUT", "search.timeout", func(c *Config, v string) error {
 		return c.Search.Timeout.UnmarshalText([]byte(v))
-	}},
-	{"SEEKGO_OUTBOUND_CLIENT", "outbound.client", func(c *Config, v string) error {
-		c.Outbound.Client = v
-		return nil
 	}},
 	{"SEEKGO_OUTBOUND_PROXY", "outbound.proxy", func(c *Config, v string) error {
 		c.Outbound.Proxy = v
@@ -549,9 +557,6 @@ func (c *Config) Validate() error {
 		add("search.images_max %d: must not be negative; 0 means no limit", c.Search.ImagesMax)
 	}
 
-	if !validClient(c.Outbound.Client) {
-		add("outbound.client %q: want plain or full", c.Outbound.Client)
-	}
 	if _, _, err := ParseRate(c.Outbound.Rate); err != nil {
 		add("outbound.rate %q: %v", c.Outbound.Rate, err)
 	}
@@ -612,9 +617,6 @@ func (c *Config) Validate() error {
 		if !slices.Contains(KnownEngines, name) {
 			add("engines.%s: unknown engine", name)
 		}
-		if e.Client != "" && !validClient(e.Client) {
-			add("engines.%s.client %q: want plain or full", name, e.Client)
-		}
 		// A file can say nan or inf: neither is below 0, and either
 		// would spoil every score the engine's results get.
 		switch {
@@ -626,8 +628,6 @@ func (c *Config) Validate() error {
 	}
 	return errors.Join(errs...)
 }
-
-func validClient(s string) bool { return s == "plain" || s == "full" }
 
 // printableASCII reports whether s holds only the characters ! to ~.
 func printableASCII(s string) bool {

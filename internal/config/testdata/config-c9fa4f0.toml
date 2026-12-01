@@ -1,0 +1,152 @@
+# Seekgo config. Every key is optional: built-in defaults apply to the rest.
+# Each key below is set to its default.
+# Show the effective config: seekgo -config /etc/seekgo/config.toml -check-config
+
+[server]
+# Loopback suits a reverse proxy on this host. To open Seekgo from other
+# machines, use "0.0.0.0:8087" or this host's LAN address.
+listen = "127.0.0.1:8087"
+# Peers that may name the visitor in X-Forwarded-For, as addresses or CIDR
+# prefixes. A reverse proxy on this host belongs here ("127.0.0.1"), or
+# every visitor shares its allowance under [limits].
+trusted_proxies = []
+# Key that signs image proxy URLs, 16 characters or more. Empty means a
+# random key at each start, so image URLs stop working after a restart.
+secret = ""
+# debug, info, warn or error.
+log_level = "info"
+# Log the search text. Off, logs hold engine, status and latency only.
+log_queries = false
+
+[search]
+# How long each engine has to answer, at most 1m.
+timeout = "4s"
+# How results are merged: score, interleave or sequential.
+ranking = "score"
+# Search order, which also breaks ties.
+order = ["brave", "bing", "duckduckgo", "mojeek"]
+# How long a finished search is kept, and how many are kept.
+cache_ttl = "10m"
+cache_entries = 500
+# The most memory the kept searches may take, in megabytes: a page of
+# image results takes about 150 KB. 0 means no bound by size.
+cache_mb = 32
+# The most pictures one images page shows. 0 means no limit: a first page
+# can hold about 230.
+images_max = 0
+# Keep pages a parser did not understand in <imgproxy.cache_dir>/debug,
+# newest 5 for each engine. The pages hold search text.
+save_failed_pages = false
+
+[outbound]
+# How Seekgo reaches the engines: plain (this build has no other).
+client = "plain"
+# Requests per engine, with a burst of 5.
+rate = "20/m"
+# User-Agent of the plain client and the image proxy. Empty means the
+# built-in current Firefox on Linux.
+user_agent = ""
+# http://, https://, socks5:// or socks5h:// proxy for every engine
+# request. Empty means a direct connection. The image proxy does not use
+# it: thumbnails are fetched directly from the image hosts.
+proxy = ""
+# Reach the engines over IPv4 only. This does not apply to the image
+# proxy's fetches either.
+force_ipv4 = false
+
+# Each engine: enabled, its weight in the score ranking, the client mode
+# (empty means [outbound] client) and HTTP/3.
+[engines.bing]
+enabled = true
+weight = 1.0
+client = ""
+http3 = false
+
+# Brave serves image searches only.
+[engines.brave]
+enabled = true
+weight = 1.0
+client = ""
+http3 = false
+
+# Largely Bing-sourced, so it counts for half.
+[engines.duckduckgo]
+enabled = true
+weight = 0.5
+client = ""
+http3 = false
+
+[engines.mojeek]
+enabled = true
+weight = 1.0
+client = ""
+http3 = false
+
+# Off by default: Startpage challenges automated clients, and its terms may
+# not allow them. Turning it on is your decision.
+[engines.startpage]
+enabled = false
+weight = 1.0
+client = ""
+http3 = false
+
+[imgproxy]
+# Disk cache of proxied images. Seekgo runs without one if this is not
+# writable.
+cache_dir = "/var/cache/seekgo"
+
+[api]
+# format=json on /search. Off, it answers 403, as SearXNG does.
+enabled = false
+# When set (16 characters or more), every format=json request must send
+# it as Authorization: Bearer <key>, as X-API-Key: <key>, or as an api_key
+# field in a POST body. A key in the URL is refused: URLs end up in logs.
+key = ""
+
+# When each kind of engine failure suspends an engine: after that many in
+# a row, first for that long, doubling up to cap.
+[health.captcha]
+after = 1
+first = "30m0s"
+cap = "24h0m0s"
+
+[health.blocked]
+after = 1
+first = "5m0s"
+cap = "6h0m0s"
+
+[health.rate_limited]
+after = 1
+first = "5m0s"
+cap = "1h0m0s"
+
+# Timeouts, 5xx and other statuses, and connection errors.
+[health.timeout]
+after = 3
+first = "30s"
+cap = "5m0s"
+
+# Pages not understood, and 4xx statuses other than 403 and 429.
+[health.parse]
+after = 3
+first = "10m0s"
+cap = "1h0m0s"
+
+[infobox]
+# How Wikimedia can reach you (an e-mail address or a URL). It goes into
+# the User-Agent of the requests to Wikipedia. Empty switches the
+# Wikipedia box off, and nothing is sent to Wikipedia.
+wikipedia_contact = ""
+
+# What one visitor (one address, or one IPv6 /64) may ask. "off" switches
+# a rate off, and 0 the concurrency cap.
+[limits]
+# Searches on /search, and how many the bucket holds.
+search = "30/m"
+search_burst = 10
+# Proxied images on /img: one first page of pictures can hold about 230.
+images = "600/m"
+images_burst = 300
+# Searches that ask engines at the same time. One answered from the cache
+# does not count; one that finds no free place waits 2 s, then gets 503.
+concurrent = 8
