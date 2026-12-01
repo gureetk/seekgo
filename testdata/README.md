@@ -81,13 +81,19 @@ From seekgo-startpage-checked-2.tar.gz:
 - `startpage/web_results.plain.html`: web, rust programming, page 1. HTTP 200, plain.
 - `startpage/web_results_anubis.plain.html`: the Anubis proof-of-work page that a search was answered with first. HTTP 200, plain. Its challenge's id, random data and hash are masked and its time is fixed, so no number solves it.
 
+From seekgo-mojeek-checked.tar.gz, captured on 2026-12-01 by fetchfixtures
+from the user's network, scrubbed by it and checked by the director (M17):
+
+- `mojeek/web_none.plain.html`: web, `qxzvbnmlkjh wpqrtyzxv fjdkslaqp`, the tool's no-results query. HTTP 200, plain. Mojeek's real no-results page: no `ul.results-standard`, an empty `div.results` in `div.serp-results div.result-col`.
+- `mojeek/web_page2.plain.html`: web, `rust programming`, page 2. HTTP 200, plain.
+
 ## Hand-made fixtures
 
 Not captured from anything. The final test pass checks them against live
 answers and replaces or corrects them where they differ.
 
 - `mojeek/challenge_synthetic.json`: a stand-in for Mojeek's challenge (M8b), for the solver and handshake tests. It has the saved challenge's algorithm (PBKDF2/SHA-256), cost (8000) and key length (32), a made-up nonce and salt, made-up signatures and `expiresAt` 0. Its `keyPrefix` is the start of the key that counter 517 derives, so the solver needs 518 tries. `TestRepoTestdataRescrub` leaves it out, as it does every hand-made file, because the scrub would mask its values.
-- `mojeek/web_none_synthetic.html`: a stand-in for Mojeek's no-results page (M8), which no capture has. It is the frame of `mojeek/web_results.plain.html`, cut down, with an empty `ul.results-standard`, the list that SearXNG's Mojeek engine reads results from.
+- `mojeek/web_none_synthetic.html`: a stand-in for Mojeek's no-results page (M8), made before a capture had one. It is the frame of `mojeek/web_results.plain.html`, cut down, with an empty `ul.results-standard`, the list that SearXNG's Mojeek engine reads results from. The real page, `mojeek/web_none.plain.html`, has no list at all; this one still tests a list without result links.
 
 The Wikipedia ones are written from the formats that Wikimedia documents,
 for the Wikipedia infobox (M11). The article is invented, so that no real
