@@ -100,6 +100,11 @@ jobs:
           check-latest: true
       - name: Names for this run
         run: sh .github/scripts/release-names.sh "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" >>"$GITHUB_ENV"
+      # The image job pushes before the release job runs, so a tag without its
+      # entry fails here, ahead of both. publish-release.sh checks it again.
+      - name: A tag needs its entry in CHANGELOG.md
+        if: env.SEEKGO_KIND == 'tag'
+        run: sh .github/scripts/changelog-entry.sh "$SEEKGO_VERSION" >/dev/null
       - name: Build the release dependency set
         run: sh .github/scripts/release-deps.sh
       - name: Refresh the embedded CA bundle from the runner
@@ -380,6 +385,7 @@ jobs:
           sparse-checkout: |
             deploy/install.sh
             compose.yaml
+            CHANGELOG.md
             .github/scripts
           sparse-checkout-cone-mode: false
       - name: Names for this run

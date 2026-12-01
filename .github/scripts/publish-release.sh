@@ -11,12 +11,17 @@
 # GITHUB_SHA, and GH_TOKEN for gh. With
 # SEEKGO_DRY_RUN set, the gh commands are printed and not run. SEEKGO_NOTES
 # names the file for the release notes (default: a temporary file).
+#
+# The notes of a tag open with that version's entry in CHANGELOG.md (see
+# changelog-entry.sh; SEEKGO_CHANGELOG names another file). A tag whose
+# version has no entry publishes nothing. The notes of dev do not read it.
 set -eu
 
 if [ $# -ne 1 ]; then
 	echo "usage: $0 <dist dir>" >&2
 	exit 2
 fi
+here=$(cd "$(dirname "$0")" && pwd)
 dist=$1
 kind=${SEEKGO_KIND:?}
 rtag=${SEEKGO_RELEASE_TAG:?}
@@ -31,6 +36,16 @@ dev | tag) ;;
 	exit 2
 	;;
 esac
+
+# Before the first check or gh command: a tag without its entry fails here,
+# and nothing is published.
+entry=
+if [ "$kind" = tag ]; then
+	entry=$(sh "$here/changelog-entry.sh" "$version") || {
+		echo "publish-release: no release notes for $version in CHANGELOG.md; nothing is published" >&2
+		exit 1
+	}
+fi
 
 run_gh() {
 	if [ -n "${SEEKGO_DRY_RUN:-}" ]; then
@@ -69,7 +84,7 @@ notes=${SEEKGO_NOTES:-$(mktemp)}
 	if [ "$kind" = dev ]; then
 		printf '%s\n' "Rolling test build of \`main\` at ${sha}. It is replaced on every push to \`main\` and is not a release."
 	else
-		printf 'Seekgo %s.\n' "$version"
+		printf '%s\n' "$entry"
 	fi
 	sed -e "s#@BASE@#${base}#g" -e "s#@IMAGE@#${image}#g" <<'EOF_NOTES'
 
