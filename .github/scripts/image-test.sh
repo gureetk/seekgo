@@ -102,6 +102,10 @@ until [ "$(curl -fsS http://127.0.0.1:8087/healthz 2>/dev/null)" = ok ]; do
 	sleep 1
 done
 curl -fsS http://127.0.0.1:8087/ | grep -q '<title>Seekgo</title>' || fail "home page"
+# The image has no type table, so the server names the icon's type itself.
+icon=$(curl -fsS -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:8087/favicon.ico) ||
+	fail "/favicon.ico does not answer"
+test "$icon" = '200 image/x-icon' || fail "/favicon.ico answers '$icon', want '200 image/x-icon'"
 
 # --- the settings of compose.yaml took effect ---------------------------------
 docker inspect "$cid" >"$tmp/container.json"
