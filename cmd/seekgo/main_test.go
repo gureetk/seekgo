@@ -105,10 +105,29 @@ func TestCheckConfigPrintsDefaults(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
-	// No engine uses the full client or HTTP/3 by default.
-	for _, not := range []string{`client = "full"`, "http3 = true"} {
+	// The client and http3 keys were removed in M19.
+	for _, not := range []string{"client =", "http3 ="} {
 		if strings.Contains(out, not) {
 			t.Errorf("output has %q:\n%s", not, out)
+		}
+	}
+}
+
+// M19: a config that still holds a removed key fails -check-config with
+// the same message as a start, which says that the line can be deleted.
+func TestCheckConfigRefusesRemovedKeys(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "c.toml")
+	os.WriteFile(p, []byte("[outbound]\nclient = \"plain\"\n\n[engines.brave]\nclient = \"\"\nhttp3 = false\n"), 0o600)
+	code, out, errs := runArgs(t, "-config", p, "-check-config")
+	if code != 1 || out != "" {
+		t.Errorf("exit %d, stdout %q", code, out)
+	}
+	for _, want := range []string{
+		"unknown key(s): outbound.client, engines.brave.client, engines.brave.http3",
+		"the client and http3 settings were removed", "can be deleted",
+	} {
+		if !strings.Contains(errs, want) {
+			t.Errorf("stderr lacks %q: %q", want, errs)
 		}
 	}
 }

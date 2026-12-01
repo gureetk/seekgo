@@ -102,7 +102,7 @@ func engineOrder(cfg *config.Config) []string {
 }
 
 // buildEngines registers every enabled engine that this build has, each
-// with a client in its configured mode and the [outbound] options.
+// with its own plain client with the [outbound] options.
 func buildEngines(cfg *config.Config) (*engineSet, error) {
 	es := &engineSet{registry: engine.NewRegistry(), clients: map[string]netx.Client{}, caps: map[string]*netx.RateCap{}}
 	n, per, err := config.ParseRate(cfg.Outbound.Rate)
@@ -119,18 +119,10 @@ func buildEngines(cfg *config.Config) (*engineSet, error) {
 		if !ok {
 			continue
 		}
-		ec := cfg.Engines[id]
-		mode := ec.Client
-		if mode == "" {
-			mode = cfg.Outbound.Client
-		}
-		c, closeFn, err := newClient(mode, ec.HTTP3, opts)
+		c, err := netx.NewPlain(opts)
 		if err != nil {
 			es.close()
 			return nil, fmt.Errorf("server: engine %s: %w", id, err)
-		}
-		if closeFn != nil {
-			es.closers = append(es.closers, closeFn)
 		}
 		if err := es.registry.Register(build()); err != nil {
 			es.close()
@@ -141,22 +133,6 @@ func buildEngines(cfg *config.Config) (*engineSet, error) {
 		es.caps[id] = netx.NewRateCap(n, per, netx.DefaultRateBurst, nil)
 	}
 	return es, nil
-}
-
-// newClient returns a client in mode, and a function that closes it or
-// nil. No engine in this version needs the full mode (Brave web, which
-// did, is left out), so the seekgo binary does not link it (CI checks
-// that) and an engine set to full is a startup error. fetchfixtures still
-// has it, for probing.
-func newClient(mode string, _ bool, opts netx.Options) (netx.Client, func(), error) {
-	switch mode {
-	case netx.ModePlain:
-		c, err := netx.NewPlain(opts)
-		return c, nil, err
-	case netx.ModeFull:
-		return nil, nil, fmt.Errorf("client mode full is not in this build; use plain")
-	}
-	return nil, nil, fmt.Errorf("unknown client mode %q", mode)
 }
 
 // newSearcher returns the search core for the engines, from the config.

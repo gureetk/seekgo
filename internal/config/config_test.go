@@ -14,7 +14,8 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// sample is the plan's sample config, unchanged.
+// sample is the plan's sample config, without its [outbound] client line:
+// that key was removed in M19.
 const sample = `[server]
 listen = "127.0.0.1:8087"   # the container image sets SEEKGO_LISTEN=0.0.0.0:8087
 trusted_proxies = []        # only these peers may set X-Forwarded-For
@@ -28,7 +29,6 @@ cache_ttl = "10m"
 cache_entries = 500
 
 [outbound]
-client = "plain"            # plain | full
 rate = "20/m"               # per engine, burst 5
 
 [engines.brave]
@@ -152,7 +152,7 @@ weight = 2.0
 		t.Errorf("other [search] keys lost their defaults: %+v", cfg.Search)
 	}
 	b := cfg.Engines["brave"]
-	if b.Weight != 2.0 || b.Client != "" || b.HTTP3 || !b.Enabled {
+	if b.Weight != 2.0 || !b.Enabled {
 		t.Errorf("brave = %+v, want weight 2 and the other defaults", b)
 	}
 	if cfg.Engines["duckduckgo"].Weight != 0.5 {
@@ -191,7 +191,6 @@ func TestEnvOverrides(t *testing.T) {
 		"SEEKGO_LOG_LEVEL":          "debug",
 		"SEEKGO_LOG_QUERIES":        "true",
 		"SEEKGO_SEARCH_TIMEOUT":     "3s",
-		"SEEKGO_OUTBOUND_CLIENT":    "full",
 		"SEEKGO_IMGPROXY_CACHE_DIR": "/tmp/x",
 	}))
 	if err != nil {
@@ -204,7 +203,7 @@ func TestEnvOverrides(t *testing.T) {
 	if !reflect.DeepEqual(s.TrustedProxies, []string{"10.0.0.1", "192.168.0.0/16"}) {
 		t.Errorf("trusted_proxies = %q", s.TrustedProxies)
 	}
-	if cfg.Search.Timeout.Std() != 3*time.Second || cfg.Outbound.Client != "full" || cfg.Imgproxy.CacheDir != "/tmp/x" {
+	if cfg.Search.Timeout.Std() != 3*time.Second || cfg.Imgproxy.CacheDir != "/tmp/x" {
 		t.Errorf("search/outbound/imgproxy overrides not applied: %+v %+v %+v", cfg.Search, cfg.Outbound, cfg.Imgproxy)
 	}
 }
@@ -230,17 +229,15 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 	c.Search.Timeout = 0
 	c.Search.Ranking = "random"
 	c.Search.Order = []string{"bing", "bing", "altavista"}
-	c.Outbound.Client = "curl"
 	c.Outbound.Rate = "fast"
-	c.Engines["bing"] = EngineConfig{Weight: -1, Client: "x"}
+	c.Engines["bing"] = EngineConfig{Weight: -1}
 	err := c.Validate()
 	if err == nil {
 		t.Fatal("no error")
 	}
 	for _, want := range []string{
 		"server.listen", "trusted_proxies", "log_level", "search.timeout", "search.ranking",
-		"listed twice", `unknown engine "altavista"`, "outbound.client", "outbound.rate",
-		"engines.bing.client", "engines.bing.weight",
+		"listed twice", `unknown engine "altavista"`, "outbound.rate", "engines.bing.weight",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %q:\n%v", want, err)
@@ -371,7 +368,7 @@ force_ipv4 = true
 		t.Fatal(err)
 	}
 	o := cfg.Outbound
-	if o.UserAgent != "Seekgo-test/1" || o.Proxy != "socks5h://user:pw@127.0.0.1:1080" || !o.ForceIPv4 || o.Client != "plain" {
+	if o.UserAgent != "Seekgo-test/1" || o.Proxy != "socks5h://user:pw@127.0.0.1:1080" || !o.ForceIPv4 || o.Rate != "20/m" {
 		t.Errorf("got %+v", o)
 	}
 	if err := cfg.Validate(); err != nil {
@@ -670,5 +667,96 @@ func TestCacheMBAndImagesMax(t *testing.T) {
 	c.Search.CacheMB, c.Search.ImagesMax = MaxCacheMB, 1
 	if err := c.Validate(); err != nil {
 		t.Errorf("the largest cache_mb: %v", err)
+	}
+}
+
+// M19: [outbound] client and [engines.<name>] client and http3 are gone.
+// testdata/config-c9fa4f0.toml is deploy/config.toml as it stood at
+// c9fa4f0, before the removal, with eleven such lines. It is refused like
+// any unknown key, with a hint that the lines can be deleted, and loads
+// once they are.
+func TestRemovedClientKeys(t *testing.T) {
+	old, err := os.ReadFile("testdata/config-c9fa4f0.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed := []string{"outbound.client"}
+	for _, e := range KnownEngines {
+		removed = append(removed, "engines."+e+".client", "engines."+e+".http3")
+	}
+	_, _, err = Load(writeFile(t, t.TempDir(), "c.toml", string(old)), noEnv)
+	if err == nil {
+		t.Fatal("the old default config loads")
+	}
+	for _, want := range append([]string{"unknown key(s): ", removedHint}, removed...) {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q:\n%v", want, err)
+		}
+	}
+
+	// Deleting the lines, as the hint says, is all it takes.
+	var kept []string
+	n := 0
+	for _, line := range strings.SplitAfter(string(old), "\n") {
+		if strings.HasPrefix(line, "client = ") || strings.HasPrefix(line, "http3 = ") {
+			n++
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if n != len(removed) {
+		t.Fatalf("deleted %d lines, want %d", n, len(removed))
+	}
+	cfg, _, err := Load(writeFile(t, t.TempDir(), "c.toml", strings.Join(kept, "")), noEnv)
+	if err != nil {
+		t.Fatalf("without the lines: %v", err)
+	}
+	if !reflect.DeepEqual(cfg, Defaults()) {
+		t.Error("without the lines, the old default config differs from the defaults")
+	}
+
+	// Each key alone gets the hint; another unknown key does not.
+	for _, body := range []string{
+		"[outbound]\nclient = \"plain\"\n",
+		"[outbound]\nclient = \"full\"\n",
+		"[engines.brave]\nclient = \"full\"\n",
+		"[engines.brave]\nhttp3 = true\n",
+		"[engines.mojeek]\nhttp3 = false\n",
+	} {
+		_, _, err := Load(writeFile(t, t.TempDir(), "c.toml", body), noEnv)
+		if err == nil || !strings.Contains(err.Error(), "unknown key(s)") || !strings.Contains(err.Error(), removedHint) {
+			t.Errorf("%q: err = %v, want an unknown key error with the hint", body, err)
+		}
+	}
+	for _, body := range []string{
+		"[outbound]\nclients = \"plain\"\n",
+		"[server]\nclient = \"plain\"\n",
+		"[engines.brave]\nhttp2 = true\n",
+	} {
+		_, _, err := Load(writeFile(t, t.TempDir(), "c.toml", body), noEnv)
+		if err == nil || !strings.Contains(err.Error(), "unknown key(s)") || strings.Contains(err.Error(), removedHint) {
+			t.Errorf("%q: err = %v, want an unknown key error without the hint", body, err)
+		}
+	}
+}
+
+// The new default config loads, and SEEKGO_OUTBOUND_CLIENT, which set
+// [outbound] client, now changes nothing.
+func TestOutboundClientVariableIsIgnored(t *testing.T) {
+	withDefaultPath(t, filepath.Join(t.TempDir(), "missing.toml"))
+	for _, v := range []string{"plain", "full", "curl"} {
+		cfg, _, err := Load("", envMap(map[string]string{"SEEKGO_OUTBOUND_CLIENT": v}))
+		if err != nil || !reflect.DeepEqual(cfg, Defaults()) {
+			t.Errorf("SEEKGO_OUTBOUND_CLIENT=%s: %v, config differs from defaults: %v", v, cfg, err)
+		}
+		cfg, _, err = Load("../../deploy/config.toml", envMap(map[string]string{"SEEKGO_OUTBOUND_CLIENT": v}))
+		if err != nil || !reflect.DeepEqual(cfg, Defaults()) {
+			t.Errorf("deploy/config.toml with SEEKGO_OUTBOUND_CLIENT=%s: %v", v, err)
+		}
+	}
+	for _, o := range EnvOverrides {
+		if o.Name == "SEEKGO_OUTBOUND_CLIENT" || strings.Contains(o.Key, "client") {
+			t.Errorf("override %s for %s is still listed", o.Name, o.Key)
+		}
 	}
 }

@@ -144,8 +144,6 @@ images_max = 0
 save_failed_pages = false
 
 [outbound]
-# How Seekgo reaches the engines: plain (this build has no other).
-client = "plain"
 # Requests per engine, with a burst of 5.
 rate = "20/m"
 # User-Agent of the plain client and the image proxy. Empty means the
@@ -159,41 +157,30 @@ proxy = ""
 # proxy's fetches either.
 force_ipv4 = false
 
-# Each engine: enabled, its weight in the score ranking, the client mode
-# (empty means [outbound] client) and HTTP/3.
+# Each engine: enabled, and its weight in the score ranking.
 [engines.bing]
 enabled = true
 weight = 1.0
-client = ""
-http3 = false
 
 # Brave serves image searches only.
 [engines.brave]
 enabled = true
 weight = 1.0
-client = ""
-http3 = false
 
 # Largely Bing-sourced, so it counts for half.
 [engines.duckduckgo]
 enabled = true
 weight = 0.5
-client = ""
-http3 = false
 
 [engines.mojeek]
 enabled = true
 weight = 1.0
-client = ""
-http3 = false
 
 # Off by default: Startpage challenges automated clients, and its terms may
 # not allow them. Turning it on is your decision.
 [engines.startpage]
 enabled = false
 weight = 1.0
-client = ""
-http3 = false
 
 [imgproxy]
 # Disk cache of proxied images. Seekgo runs without one if this is not
