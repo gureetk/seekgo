@@ -20,8 +20,15 @@ import (
 // are the selectors of SearXNG's searx/engines/mojeek.py and of the plan's
 // engine notes, checked against testdata/mojeek/web_results.plain.html.
 //
+//   - Mojeek's real page for a search without results
+//     (testdata/mojeek/web_none.plain.html, captured 2026-12-01) has no
+//     list: in div.serp-results it has div.result-col, and in that an empty
+//     div.results, where a results page holds the list. A page without the
+//     list that has div.serp-results div.result-col > div.results with no
+//     element inside has no results: no results and a nil error. The words
+//     and the count bar on the page are not read.
 //   - A page with ul.results-standard and no item with an a.ob link has no
-//     results: no results and a nil error. No real page exists for this;
+//     results too. No real page of this kind is known;
 //     testdata/mojeek/web_none_synthetic.html is a hand-made stand-in.
 //   - Mojeek's 403 page ("Sorry your network appears to be sending
 //     automated queries", in testdata/mojeek/web_*-failed.plain.html) gives
@@ -40,6 +47,8 @@ func ParseWeb(body []byte) ([]engine.Result, error) {
 			return nil, engine.ErrBlocked
 		case Solver{}.Challenged(&netx.Response{Body: body}):
 			return nil, engine.ErrCaptcha
+		case isNoResultsPage(doc):
+			return nil, nil
 		}
 		return nil, engine.NewParseError(Name, "no ul.results-standard", body)
 	}
@@ -72,6 +81,13 @@ func ParseWeb(body []byte) ([]engine.Result, error) {
 		return nil, nil
 	}
 	return nil, engine.NewParseError(Name, "ul.results-standard items with a.ob, none with a link", body)
+}
+
+// isNoResultsPage reports Mojeek's page for a search without results: an
+// empty div.results in the place of the list.
+func isNoResultsPage(doc *goquery.Document) bool {
+	results := doc.Find("div.serp-results div.result-col > div.results")
+	return results.Length() > 0 && results.Children().Length() == 0
 }
 
 // isBlockPage reports Mojeek's 403 page.

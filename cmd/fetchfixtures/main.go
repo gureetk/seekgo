@@ -128,10 +128,11 @@ var (
 	// Startpage's page data: the web-google entry, or the no-results notice.
 	startpageWeb = markers{results: []string{`"display_type":"web-google"`}, empty: []string{`"display_type":"notice-noresults`},
 		block: []string{`id="anubis_challenge"`}}
-	// Mojeek's results are ul.results-standard items with an a.ob link;
-	// the list without any is the no-results page. Its 403 page and its
-	// challenge are the blocks.
-	mojeekWeb = markers{results: []string{`class="ob"`}, empty: []string{`class="results-standard"`},
+	// Mojeek's results are ul.results-standard items with an a.ob link.
+	// Its real no-results page has an empty div.results where the list
+	// would be; a list without any item is the hand-made stand-in. Its 403
+	// page and its challenge are the blocks.
+	mojeekWeb = markers{results: []string{`class="ob"`}, empty: []string{`class="results"`, `class="results-standard"`},
 		block: []string{"sending automated queries", "<altcha-widget", `"/captcha/`}}
 	mojeekChallenge = markers{results: []string{`"algorithm"`}, block: []string{"captcha"}}
 )

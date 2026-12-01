@@ -1,0 +1,52 @@
+[
+  {
+    "url": "https://doc.rust-lang.org/book/title-page.html",
+    "title": "The Rust Programming Language - The Rust Programming Language",
+    "snippet": "The Rust Programming Language ... This version of the text assumes you’re using Rust 1.90.0 (released 2025-09-18) or later with edition = \"2024\" in ..."
+  },
+  {
+    "url": "https://doc.rust-lang.org/book/ch02-00-guessing-game-tutorial.html",
+    "title": "Programming a Guessing Game - The Rust Programming Language",
+    "snippet": "Additionally, the u32 annotation in this example program and the comparison with secret_number means Rust will infer that secret_number should be a ..."
+  },
+  {
+    "url": "https://jvns.ca/blog/2016/09/11/rustconf-keynote/",
+    "title": "Learning systems programming with Rust",
+    "snippet": "I'm kind of a beginner Rust programmer, my understanding of ... At this point I asked my partner Kamal for some help translating my program to Rust."
+  },
+  {
+    "url": "https://bibleandbookcenter.com/read/the-the-complete-rust-programming-reference-guide/",
+    "title": "Read Download The The Complete Rust Programming Reference Guide",
+    "snippet": "... programs by leveraging modern data ... As you progress, you’ll pick up on using Rust for systems programming, network programming, and the web."
+  },
+  {
+    "url": "https://github.com/rust-lang",
+    "title": "The Rust Programming Language · GitHub",
+    "snippet": "The Rust Programming Language ... Rust 7,034 Apache-2.0 1,116 716 (8 issues need help) 215 Updated Nov 15, 2026 ... Rust-specific fork of TPDE."
+  },
+  {
+    "url": "https://master.dev:443/courses/rust/",
+    "title": "Rust Programming Language Course | Rust Coding | Master.dev",
+    "snippet": "I just completed \"The Rust Programming Language\" by Richard Feldman on Master.dev! Amazing course delivered in such a playful manner."
+  },
+  {
+    "url": "https://alternativeto.net/software/rust/about/",
+    "title": "Rust: Multi-paradigm, general-purpose programming language that",
+    "snippet": "Rust is a multi-paradigm, general-purpose programming language that emphasizes performance, type safety, and concurrency."
+  },
+  {
+    "url": "https://solana.com/docs/programs/rust",
+    "title": "Developing Programs in Rust | Solana",
+    "snippet": "This page focuses on writing Solana programs in Rust without using the Anchor framework, an approach often referred to as writing \" native Rust ..."
+  },
+  {
+    "url": "https://users.rust-lang.org/t/question-about-programs-in-rust/70561",
+    "title": "Question about Programs in Rust - The Rust Programming Language",
+    "snippet": "Hi folks , Recently I was experimenting and writing programs in Rust Programming Language I wanted to ask what are the things that I can do with use ..."
+  },
+  {
+    "url": "https://apiumhub.com/tech-blog-barcelona/rust-programming-language/",
+    "title": "Rust Programming Language: A Beginner's Guide - Apiumhub",
+    "snippet": "Ownership is a fundamental concept in the Rust programming language that establishes a set of rules governing how the language manages memory ..."
+  }
+]

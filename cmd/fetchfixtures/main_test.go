@@ -193,6 +193,8 @@ func TestMojeekMarkersOnFixtures(t *testing.T) {
 		want   string
 	}{
 		{"web_results.plain.html", 200, "results"},
+		{"web_page2.plain.html", 200, "results"},
+		{"web_none.plain.html", 200, "no results"},
 		{"web_none_synthetic.html", 200, "no results"},
 		{"web_none-failed.plain.html", 200, "challenge"}, // the 403 page's text, whatever the status
 		{"web_page2-failed.plain.html", 403, "blocked"},
