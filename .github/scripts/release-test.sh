@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# CI: test release-names.sh, publish-guard.sh and publish-release.sh without
-# publishing anything. gh is a stub, and publish-release.sh runs with
+# CI: test release-names.sh, publish-guard.sh, changelog-entry.sh and
+# publish-release.sh without publishing anything. gh is a stub, and publish-release.sh runs with
 # SEEKGO_DRY_RUN, which prints its gh commands. This is how the tag path is
 # tested without pushing a tag.
 #
@@ -96,7 +96,82 @@ for bad in ahead diverged; do
 done
 if guard other >/dev/null; then fail "guard accepted an unknown kind"; fi
 
+# --- the changelog -------------------------------------------------------------
+# An entry runs from its heading to the next "## " heading, and a "## " inside
+# a code fence is not a heading.
+cat >"$tmp/CHANGELOG.md" <<'EOF_CL'
+# Changelog
+
+## 1.2.4
+
+The entry of another version.
+
+## 1.2.3
+
+The first line of the entry.
+
+- A list item.
+- Another one, with `code` and @BASE@.
+
+```sh
+## not a heading: it is inside a fence
+```
+
+Engines change their pages.
+
+## 1.2.2
+
+An older entry.
+
+## 1.2.1   
+
+An entry whose heading has spaces after it.
+
+## 1.2.0
+
+## 1.1.9
+
+First of two.
+
+## 1.1.9
+
+Second of two.
+EOF_CL
+cat >"$tmp/entry-1.2.3.txt" <<'EOF_ENTRY'
+The first line of the entry.
+
+- A list item.
+- Another one, with `code` and @BASE@.
+
+```sh
+## not a heading: it is inside a fence
+```
+
+Engines change their pages.
+EOF_ENTRY
+entry() { SEEKGO_CHANGELOG="$tmp/CHANGELOG.md" sh "$here/changelog-entry.sh" "$@"; }
+
+entry 1.2.3 >"$tmp/got-entry.txt" || fail "changelog-entry.sh failed for 1.2.3"
+cmp -s "$tmp/got-entry.txt" "$tmp/entry-1.2.3.txt" || fail "changelog-entry.sh 1.2.3 gave
+$(cat "$tmp/got-entry.txt")
+want
+$(cat "$tmp/entry-1.2.3.txt")"
+[ "$(entry 1.2.2)" = "An older entry." ] || fail "changelog-entry.sh 1.2.2: $(entry 1.2.2)"
+[ "$(entry 1.2.1)" = "An entry whose heading has spaces after it." ] || fail "changelog-entry.sh 1.2.1 does not read a heading with spaces after it"
+for bad in 1.2.5 1.2 1.2.30 1.2.0 1.1.9 v1.2.3 1.2.3-rc1 ''; do
+	if out=$(entry "$bad" 2>/dev/null); then
+		fail "changelog-entry.sh gave an entry for '$bad': $out"
+	fi
+	[ -z "$out" ] || fail "changelog-entry.sh printed text for '$bad'"
+done
+if SEEKGO_CHANGELOG="$tmp/missing.md" sh "$here/changelog-entry.sh" 1.2.3 >/dev/null 2>&1; then
+	fail "changelog-entry.sh found an entry in a file that is not there"
+fi
+# The repo's own file has the entry for the first release.
+sh "$here/changelog-entry.sh" 0.1.0 >/dev/null || fail "CHANGELOG.md has no entry for 0.1.0"
+
 # --- publishing, as a dry run --------------------------------------------------
+changelog=$tmp/CHANGELOG.md
 dist=$tmp/dist
 mkdir "$dist"
 # As the workflow has them: the binaries and packages come with a .sha256
@@ -111,9 +186,20 @@ done
 
 publish() {
 	SEEKGO_DRY_RUN=1 GH_REPO=gureetk/seekgo GITHUB_SHA=$sha SEEKGO_NOTES="$tmp/notes-$1.md" \
-		SEEKGO_KIND=$1 SEEKGO_RELEASE_TAG=$2 SEEKGO_VERSION=$3 SEEKGO_IMAGE_TAGS=$4 \
+		SEEKGO_CHANGELOG=$changelog SEEKGO_KIND=$1 SEEKGO_RELEASE_TAG=$2 SEEKGO_VERSION=$3 SEEKGO_IMAGE_TAGS=$4 \
 		sh "$here/publish-release.sh" "$dist"
 }
+
+# A tag whose version has no entry fails before anything is published: no gh
+# command, no SHA256SUMS and no notes.
+rm -f "$dist/SHA256SUMS" "$tmp/notes-tag.md"
+if out=$(publish tag v1.2.5 1.2.5 "1.2.5 latest" 2>&1); then
+	fail "a tag with no entry in the changelog was published: $out"
+fi
+echo "$out" | grep -q 'CHANGELOG.md' || fail "the failure does not name CHANGELOG.md: $out"
+if echo "$out" | grep -q '^gh '; then fail "a tag with no entry ran gh: $out"; fi
+[ ! -e "$dist/SHA256SUMS" ] || fail "a tag with no entry made SHA256SUMS"
+[ ! -e "$tmp/notes-tag.md" ] || fail "a tag with no entry made notes"
 
 # The tag path.
 out=$(publish tag v1.2.3 1.2.3 "1.2.3 latest") || fail "publishing a tag failed"
@@ -133,11 +219,23 @@ if echo "$out" | grep -q -e '--prerelease' -e 'release delete' -e '--target'; th
 fi
 grep -q 'releases/download/v1.2.3/seekgo-linux-' "$tmp/notes-tag.md" || fail "the notes do not name the release's URLs"
 grep -q 'SEEKGO_IMAGE=ghcr.io/gureetk/seekgo:1.2.3 ' "$tmp/notes-tag.md" || fail "the notes do not name the image"
-head -n 1 "$tmp/notes-tag.md" | grep -qx 'Seekgo 1.2.3.' || fail "the notes' first line"
+# The notes open with the entry, without its heading, then the install steps.
+lines=$(grep -c '' "$tmp/entry-1.2.3.txt")
+head -n "$lines" "$tmp/notes-tag.md" | cmp -s - "$tmp/entry-1.2.3.txt" || fail "the notes do not open with the entry:
+$(cat "$tmp/notes-tag.md")"
+[ -z "$(sed -n "$((lines + 1))p" "$tmp/notes-tag.md")" ] || fail "no blank line after the entry"
+sed -n "$((lines + 2))p" "$tmp/notes-tag.md" | grep -q 'lists every file here' || fail "the install steps do not follow the entry"
+grep -q 'wget https://github.com/gureetk/seekgo/releases/download/v1.2.3/install.sh' "$tmp/notes-tag.md" || fail "the notes lost the install steps"
+if grep -q -e '^Seekgo 1.2.3\.$' -e '^## 1\.2\.3$' "$tmp/notes-tag.md"; then fail "the notes keep the old first line or the entry's heading"; fi
+# The entry comes in as it is: @BASE@ in it is not a place for the release's address.
+grep -q 'and @BASE@\.$' "$tmp/notes-tag.md" || fail "the entry was changed by the notes' own substitutions"
+echo "$out" | grep '^gh release create' | grep -q -- '--title Seekgo 1.2.3 ' || fail "the title of the tag's release"
 
-# The dev path: the same steps, other names.
+# The dev path: the same steps, other names. It does not read the changelog.
 rm -f "$dist/SHA256SUMS"
+changelog=$tmp/there-is-no-changelog.md
 out=$(publish dev dev dev-abcdef1 dev) || fail "publishing dev failed"
+head -n 1 "$tmp/notes-dev.md" | grep -qx "Rolling test build of \`main\` at $sha. It is replaced on every push to \`main\` and is not a release." || fail "the dev notes' first line"
 echo "$out" | grep -q '^gh release delete dev --cleanup-tag --yes' || fail "the dev path does not replace the pre-release"
 echo "$out" | grep '^gh release create dev ' | grep -q -e '--prerelease' || fail "dev is not a pre-release"
 echo "$out" | grep '^gh release create dev ' | grep -q -e '--latest=false' || fail "dev is the latest release"
