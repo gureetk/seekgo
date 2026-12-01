@@ -449,7 +449,10 @@ searches have none.
 brackets, `sqrt`, `abs`, `sin`, `cos`, `tan`, `ln`, `log` (base 10) and the
 constants `pi` and `e`. Angles are in radians, `^` groups from the right
 (`2^3^2` is 512) and `-2^2` is -4. The expression is parsed, never run as
-code. A query of more than 200 characters, brackets or powers nested more
+code. A date or a phone number is not calculated: three or more whole
+numbers joined by the same sign, `-` or `/`, with no spaces, such as
+`2024-11-30`, `30/11/2024` or `555-123-4567`, get no box, while `24/7` and
+`10 - 4 - 3` do. A query of more than 200 characters, brackets or powers nested more
 than 50 deep, a division by zero, a result outside a function's domain
 and a result too large to hold all get no box, and so does anything that
 is not an expression. A query that looks like arithmetic or a conversion

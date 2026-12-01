@@ -19,8 +19,8 @@ func TestCalculate(t *testing.T) {
 		{"2*3+4", "2 * 3 + 4 = 10"},
 		{"2+3*4", "2 + 3 * 4 = 14"},
 		{"(1+2)*3", "(1 + 2) * 3 = 9"},
-		{"10-4-3", "10 - 4 - 3 = 3"},
-		{"100/10/5", "100 / 10 / 5 = 2"},
+		{"10 - 4 - 3", "10 - 4 - 3 = 3"},
+		{"100 / 10 / 5", "100 / 10 / 5 = 2"},
 		{"17 % 5", "17 % 5 = 2"},
 		{"2^10", "2^10 = 1024"},
 		{"2^3^2", "2^3^2 = 512"},
@@ -63,6 +63,64 @@ func TestCalculate(t *testing.T) {
 		}
 		if b.Title != "" || b.URL != "" || b.Image != "" || b.Source != "" || len(b.Facts) != 0 {
 			t.Errorf("Calculate(%q) set more than Kind and Summary: %+v", c.query, b)
+		}
+	}
+}
+
+// infobox-1: a date or a phone number gets no calculator box. Three or
+// more whole numbers joined by the same sign, - or /, with no spaces, used
+// to be calculated: 2024-11-30 gave 1983, and 30/11/2024 gave 0.00134.
+func TestNoCalculatorBoxForADateOrAPhoneNumber(t *testing.T) {
+	for _, q := range []string{
+		"2024-11-30", "30/11/2024", "11/30/2024", "2024/11/30", "30-11-2024", "1-2-3", "8/4/2", "10-4-3", "100/10/5",
+		"555-123-4567", "1-800-555-0199", "0-0-0", "  2024-11-30  ", "2024-11-30\n", "1/2/3/4/5/6",
+	} {
+		if b, ok := Calculate(q); ok || b != nil {
+			t.Errorf("Calculate(%q) = %+v, want no box", q, b)
+		}
+		if LooksLikeArithmetic(q) {
+			t.Errorf("LooksLikeArithmetic(%q) = true", q)
+		}
+		if b := Local(q); b != nil {
+			t.Errorf("Local(%q) = %+v, want no box", q, b)
+		}
+		// It is not held back as arithmetic any more, but Wikipedia's own
+		// rule still is not met: a topic has a letter, and no slash.
+		if TopicLike(q) {
+			t.Errorf("TopicLike(%q) = true: numbers alone are no topic", q)
+		}
+	}
+	// With a word beside it, a date is a topic like any other text.
+	for _, q := range []string{"2024-11-30 eclipse", "1-2-3 go"} {
+		if LooksLikeArithmetic(q) || !TopicLike(q) {
+			t.Errorf("%q: arithmetic %v, topic %v; want a topic", q, LooksLikeArithmetic(q), TopicLike(q))
+		}
+	}
+	// Two numbers calculate as before, and so does a longer run with a
+	// space, a bracket, a decimal point, a sign in front or two different
+	// signs.
+	for _, tc := range []struct{ q, want string }{
+		{"24/7", "24 / 7 = 3.42857142857"},
+		{"10-3", "10 - 3 = 7"},
+		{"2024-11", "2024 - 11 = 2013"},
+		{"10 - 4 - 3", "10 - 4 - 3 = 3"},
+		{"10-4 -3", "10 - 4 - 3 = 3"},
+		{"8 / 4 / 2", "8 / 4 / 2 = 1"},
+		{"(10-4-3)", "(10 - 4 - 3) = 3"},
+		{"10-4-3.5", "10 - 4 - 3.5 = 2.5"},
+		{"-10-4-3", "-10 - 4 - 3 = -17"},
+		{"10-4/2", "10 - 4 / 2 = 8"},
+		{"8/4-2", "8 / 4 - 2 = 0"},
+		{"1+2+3", "1 + 2 + 3 = 6"},
+		{"2*3*4", "2 * 3 * 4 = 24"},
+		{"10-4-3+0", "10 - 4 - 3 + 0 = 3"},
+	} {
+		b, ok := Calculate(tc.q)
+		if !ok || b.Summary != tc.want {
+			t.Errorf("Calculate(%q) = %+v, %v; want %q", tc.q, b, ok, tc.want)
+		}
+		if !LooksLikeArithmetic(tc.q) {
+			t.Errorf("LooksLikeArithmetic(%q) = false", tc.q)
 		}
 	}
 }
