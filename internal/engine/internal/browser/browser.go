@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Package browser has what the engines share: the browser-like headers of
-// their requests (this file), and finding the script that holds a page's
-// data (script.go).
+// their requests and the tidying of a result's text (this file), and
+// finding the script that holds a page's data (script.go).
 package browser
 
 import (
@@ -65,4 +65,11 @@ func Query(pairs ...string) string {
 		b.WriteString(url.QueryEscape(pairs[i+1]))
 	}
 	return b.String()
+}
+
+// Clean collapses runs of white space, non-breaking spaces included, into
+// single spaces, and drops them at both ends: a result's title or snippet
+// as one line.
+func Clean(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }

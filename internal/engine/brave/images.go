@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gureetk/seekgo/internal/engine"
+	"github.com/gureetk/seekgo/internal/engine/internal/browser"
 )
 
 // ParseImages reads a Brave images page. The results sit in the page's
@@ -58,7 +59,7 @@ func ParseImages(body []byte) ([]engine.Result, error) {
 			Width:        size(it, "properties", "width"),
 			Height:       size(it, "properties", "height"),
 		}
-		if d := clean(str(it, "description")); d != r.Title {
+		if d := browser.Clean(str(it, "description")); d != r.Title {
 			r.Snippet = d
 		}
 		if r.Width == 0 || r.Height == 0 {
@@ -76,10 +77,10 @@ func ParseImages(body []byte) ([]engine.Result, error) {
 // such as "stlzoo.org"), else the host of the page: 16 of the 200 images
 // in testdata/brave/images_results have an empty title.
 func imageTitle(it any, page string) string {
-	if t := clean(str(it, "title")); t != "" {
+	if t := browser.Clean(str(it, "title")); t != "" {
 		return t
 	}
-	if t := clean(str(it, "source")); t != "" {
+	if t := browser.Clean(str(it, "source")); t != "" {
 		return t
 	}
 	u, _ := url.Parse(page)
@@ -126,9 +127,4 @@ func absURL(s string) string {
 		return ""
 	}
 	return s
-}
-
-// clean collapses runs of white space into single spaces.
-func clean(s string) string {
-	return strings.Join(strings.Fields(s), " ")
 }

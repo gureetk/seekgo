@@ -7,6 +7,9 @@
 // redirects, and a browser asks Brave for a key to each link. The engine
 // builds no web request; the payload parser, which the images page needs
 // too, would read a web page's data as well.
+//
+// Brave is asked with the plain client, without HTTP/3, like the other
+// engines: its image results came back with real addresses.
 package brave
 
 import (
@@ -19,14 +22,6 @@ import (
 
 // Name is the engine's config name.
 const Name = "brave"
-
-// Mode and HTTP3 are the client Brave uses: the plain one, without
-// HTTP/3, like the other engines. Its image results came back with real
-// addresses.
-const (
-	Mode  = netx.ModePlain
-	HTTP3 = false
-)
 
 const imagesURL = "https://search.brave.com/images"
 

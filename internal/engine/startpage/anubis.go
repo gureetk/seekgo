@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package startpage is the Startpage engine (M15).
+// Package startpage is the Startpage engine (M15). It is asked with the
+// plain client: two runs of the director's tool showed that Go's plain
+// client gets results.
 package startpage
 
 // The solver for Anubis, the proof-of-work page that Startpage can answer

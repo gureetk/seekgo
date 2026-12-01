@@ -18,9 +18,6 @@ import (
 // Name is the engine's config name.
 const Name = "bing"
 
-// Mode is the client mode Bing uses.
-const Mode = netx.ModePlain
-
 // ImagesPerPage is how many images one images request asks for.
 const ImagesPerPage = 35
 

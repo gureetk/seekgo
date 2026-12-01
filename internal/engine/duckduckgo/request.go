@@ -19,9 +19,6 @@ import (
 // Name is the engine's config name.
 const Name = "duckduckgo"
 
-// Mode is the client mode DuckDuckGo uses.
-const Mode = netx.ModePlain
-
 // MaxQueryLen is the first query length, in characters, that DuckDuckGo
 // refuses.
 const MaxQueryLen = 500

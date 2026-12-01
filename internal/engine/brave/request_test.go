@@ -22,9 +22,6 @@ func TestNoWebRequest(t *testing.T) {
 			t.Errorf("%+v: %v, %v", q, r, err)
 		}
 	}
-	if Mode != "plain" || HTTP3 {
-		t.Error("Brave uses the plain client without HTTP/3")
-	}
 }
 
 func TestImagesRequest(t *testing.T) {

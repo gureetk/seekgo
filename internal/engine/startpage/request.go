@@ -19,10 +19,6 @@ import (
 // Name is the engine's config name.
 const Name = "startpage"
 
-// Mode is the client mode Startpage uses: two runs of the director's tool
-// showed that Go's plain client gets results.
-const Mode = netx.ModePlain
-
 // MaxPages is the last page Startpage is asked for.
 const MaxPages = 10
 
