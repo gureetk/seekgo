@@ -84,6 +84,8 @@ type resultsView struct {
 	Results []resultItem
 	Infobox *infoboxView
 	Pages   pager
+	// Repeat is what the tab and page links carry on (navParams).
+	Repeat []navParam
 	// Notice names the engines that gave no answer, or is empty.
 	Notice string
 }
@@ -132,7 +134,9 @@ type imagesView struct {
 	// engines, and that they load through this server.
 	Summary string
 	Pages   pager
-	Notice  string
+	// Repeat is what the tab and page links carry on (navParams).
+	Repeat []navParam
+	Notice string
 }
 
 type imageItem struct {
@@ -252,6 +256,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if q.IsImages() {
 		v := buildImagesView(text, q.PageNumber(), res, p.DirectImages, s.cfg.Search.ImagesMax)
 		v.Chrome = p.chrome()
+		v.Repeat = s.navParams(r.Form)
 		v.Notice = s.notice(res.Unresponsive)
 		if len(v.Images) > 0 {
 			v.Summary = s.imagesSummary(len(v.Images), res.Engines, p.DirectImages)
@@ -261,6 +266,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	v := buildResultsView(text, q.PageNumber(), res, p.DirectImages)
 	v.Chrome = p.chrome()
+	v.Repeat = s.navParams(r.Form)
 	v.Notice = s.notice(res.Unresponsive)
 	s.render(w, "results.html", v)
 }
