@@ -3,14 +3,11 @@
 package netx
 
 import (
-	"bufio"
 	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"net/url"
 	"time"
 
@@ -19,9 +16,8 @@ import (
 
 // Options configure a Client. The zero value is a usable default.
 type Options struct {
-	// UserAgent is the plain mode's User-Agent. Empty means
-	// DefaultUserAgent. The full mode ignores it and sends its browser
-	// profile's own.
+	// UserAgent is the client's User-Agent. Empty means
+	// DefaultUserAgent.
 	UserAgent string
 	// Proxy is an optional proxy URL: http://, https://, socks5:// or
 	// socks5h://, with optional user:password. Both SOCKS5 schemes let the
@@ -125,83 +121,4 @@ func dialer(proxyURL *url.URL, forceIPv4 bool) (dialFunc, error) {
 		return nil, errors.New("netx: SOCKS5 dialer has no DialContext")
 	}
 	return cd.DialContext, nil
-}
-
-// TunnelDialer returns a function that opens a TCP connection to addr,
-// directly or through opts.Proxy: SOCKS5, or an HTTP proxy's CONNECT
-// method. The full mode uses it, because it does its own TLS on top.
-func TunnelDialer(opts Options) (func(ctx context.Context, network, addr string) (net.Conn, error), error) {
-	proxyURL, err := ParseProxy(opts.Proxy)
-	if err != nil {
-		return nil, err
-	}
-	if proxyURL == nil || proxyURL.Scheme == "socks5" || proxyURL.Scheme == "socks5h" {
-		return dialer(proxyURL, opts.ForceIPv4)
-	}
-	base := newBaseDialer(opts.ForceIPv4)
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		return connectTunnel(ctx, base, proxyURL, opts.RootCAs, addr)
-	}, nil
-}
-
-// connectTunnel asks an HTTP or HTTPS proxy to CONNECT to addr.
-func connectTunnel(ctx context.Context, base *baseDialer, p *url.URL, roots *x509.CertPool, addr string) (net.Conn, error) {
-	paddr := p.Host
-	if p.Port() == "" {
-		port := "80"
-		if p.Scheme == "https" {
-			port = "443"
-		}
-		paddr = net.JoinHostPort(p.Hostname(), port)
-	}
-	conn, err := base.DialContext(ctx, "tcp", paddr)
-	if err != nil {
-		return nil, fmt.Errorf("netx: dialing proxy: %w", err)
-	}
-	if p.Scheme == "https" {
-		tc := tls.Client(conn, &tls.Config{ServerName: p.Hostname(), RootCAs: roots, MinVersion: tls.VersionTLS12})
-		if err := tc.HandshakeContext(ctx); err != nil {
-			conn.Close()
-			return nil, fmt.Errorf("netx: proxy TLS: %w", err)
-		}
-		conn = tc
-	}
-	if d, ok := ctx.Deadline(); ok {
-		conn.SetDeadline(d)
-	} else {
-		conn.SetDeadline(time.Now().Add(dialTimeout))
-	}
-	req := &http.Request{
-		Method: http.MethodConnect,
-		URL:    &url.URL{Opaque: addr},
-		Host:   addr,
-		Header: http.Header{},
-	}
-	if u := p.User; u != nil {
-		pw, _ := u.Password()
-		req.SetBasicAuth(u.Username(), pw)
-		req.Header["Proxy-Authorization"] = req.Header["Authorization"]
-		delete(req.Header, "Authorization")
-	}
-	if err := req.Write(conn); err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("netx: proxy CONNECT: %w", err)
-	}
-	br := bufio.NewReader(conn)
-	resp, err := http.ReadResponse(br, req)
-	if err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("netx: proxy CONNECT: %w", err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		conn.Close()
-		return nil, fmt.Errorf("netx: proxy CONNECT to %s: %s", addr, resp.Status)
-	}
-	if br.Buffered() > 0 {
-		conn.Close()
-		return nil, errors.New("netx: proxy sent data before the tunnel opened")
-	}
-	conn.SetDeadline(time.Time{})
-	return conn, nil
 }

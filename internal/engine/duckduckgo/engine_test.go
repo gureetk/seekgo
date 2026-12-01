@@ -86,7 +86,6 @@ func (c toServer) Do(ctx context.Context, r *netx.Request) (*netx.Response, erro
 type errClient struct{ err error }
 
 func (c errClient) Do(context.Context, *netx.Request) (*netx.Response, error) { return nil, c.err }
-func (errClient) Mode() string                                                { return netx.ModePlain }
 
 func TestEngineSearch(t *testing.T) {
 	_, results := enginetest.Fixture(t, Name, "web_results.plain.html")

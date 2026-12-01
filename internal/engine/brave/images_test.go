@@ -158,8 +158,6 @@ func (c *pageClient) Do(_ context.Context, r *netx.Request) (*netx.Response, err
 	return &netx.Response{StatusCode: c.status, Body: c.body}, nil
 }
 
-func (c *pageClient) Mode() string { return netx.ModePlain }
-
 func TestEngineSearch(t *testing.T) {
 	_, results := enginetest.Fixture(t, Name, "images_results.full-h3.html")
 	_, none := enginetest.Fixture(t, Name, "images_none.full-h3.html")

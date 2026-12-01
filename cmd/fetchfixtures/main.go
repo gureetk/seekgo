@@ -19,9 +19,8 @@
 // scrubbed/.
 //
 // With -probe it saves nothing: it sends one request per engine and
-// category in every client mode (plain, full over HTTP/2, full over
-// HTTP/3) and prints a table of what each got. Mojeek's verify row runs a
-// whole handshake in each mode.
+// category and prints a table of what each got. Mojeek's verify row runs a
+// whole handshake.
 package main
 
 import (
@@ -49,7 +48,6 @@ import (
 	"github.com/gureetk/seekgo/internal/engine/mojeek"
 	"github.com/gureetk/seekgo/internal/engine/startpage"
 	"github.com/gureetk/seekgo/internal/netx"
-	"github.com/gureetk/seekgo/internal/netx/full"
 	"github.com/gureetk/seekgo/internal/scrub"
 )
 
@@ -60,19 +58,6 @@ const (
 	defaultQuery     = "rust programming"
 	defaultNoResults = "qxzvbnmlkjh wpqrtyzxv fjdkslaqp"
 )
-
-// mode is a client mode as the probe table shows it.
-type mode struct {
-	name  string // column title
-	mode  string
-	http3 bool
-}
-
-var modes = []mode{
-	{"plain", netx.ModePlain, false},
-	{"full HTTP/2", netx.ModeFull, false},
-	{"full HTTP/3", netx.ModeFull, true},
-}
 
 // target is one request fetchfixtures can send.
 type target struct {
@@ -94,7 +79,6 @@ type target struct {
 	// with results and the one without, and returns the request it judges
 	// by.
 	do      func(ctx context.Context, c netx.Client, q, none string) (*netx.Response, *netx.Request, error)
-	mode    mode
 	markers markers
 	// judge, when set, gives the first look in place of the markers.
 	judge func(*netx.Response) string
@@ -130,8 +114,6 @@ func images(fn func(engine.Query) (*netx.Request, error), page int, none bool) f
 	}
 }
 
-var plainMode = modes[0]
-
 var (
 	// Bing's no-results page puts li.b_no in ol#b_results. It also sends
 	// that page to a Chrome-like client for an ordinary query.
@@ -152,40 +134,40 @@ var (
 )
 
 var targets = []target{
-	{engine: bing.Name, label: "bing web", file: "bing_web.html", probe: true, build: web(bing.BuildRequest, 1, false), mode: plainMode, markers: bingWeb},
-	{engine: bing.Name, file: "bing_web_none.html", build: web(bing.BuildRequest, 1, true), mode: plainMode, markers: bingWeb},
-	{engine: bing.Name, label: "bing images", file: "bing_images.html", probe: true, build: images(bing.BuildRequest, 1, false), mode: plainMode, markers: bingImages},
+	{engine: bing.Name, label: "bing web", file: "bing_web.html", probe: true, build: web(bing.BuildRequest, 1, false), markers: bingWeb},
+	{engine: bing.Name, file: "bing_web_none.html", build: web(bing.BuildRequest, 1, true), markers: bingWeb},
+	{engine: bing.Name, label: "bing images", file: "bing_images.html", probe: true, build: images(bing.BuildRequest, 1, false), markers: bingImages},
 	// Bing images page 2, and the no-results query, which Bing still
 	// answered with images. Bing web has no page 2 target: the engine asks
 	// for page 1 only, so its BuildRequest builds no such request.
-	{engine: bing.Name, file: "bing_images_p2.html", build: images(bing.BuildRequest, 2, false), mode: plainMode, markers: bingImages},
-	{engine: bing.Name, file: "bing_images_none.html", build: images(bing.BuildRequest, 1, true), mode: plainMode, markers: bingImages},
+	{engine: bing.Name, file: "bing_images_p2.html", build: images(bing.BuildRequest, 2, false), markers: bingImages},
+	{engine: bing.Name, file: "bing_images_none.html", build: images(bing.BuildRequest, 1, true), markers: bingImages},
 
-	{engine: duckduckgo.Name, label: "duckduckgo web", file: "duckduckgo_web.html", probe: true, build: web(duckduckgo.BuildRequest, 1, false), mode: plainMode, markers: ddgWeb},
-	{engine: duckduckgo.Name, file: "duckduckgo_web_none.html", build: web(duckduckgo.BuildRequest, 1, true), mode: plainMode, markers: ddgWeb},
+	{engine: duckduckgo.Name, label: "duckduckgo web", file: "duckduckgo_web.html", probe: true, build: web(duckduckgo.BuildRequest, 1, false), markers: ddgWeb},
+	{engine: duckduckgo.Name, file: "duckduckgo_web_none.html", build: web(duckduckgo.BuildRequest, 1, true), markers: ddgWeb},
 
 	// Brave serves images only, on the plain client, as seekgo asks them.
-	{engine: brave.Name, label: "brave images", file: "brave_images.html", probe: true, build: images(brave.BuildRequest, 1, false), mode: plainMode, markers: braveImages},
-	{engine: brave.Name, file: "brave_images_none.html", build: images(brave.BuildRequest, 1, true), mode: plainMode, markers: braveImages},
+	{engine: brave.Name, label: "brave images", file: "brave_images.html", probe: true, build: images(brave.BuildRequest, 1, false), markers: braveImages},
+	{engine: brave.Name, file: "brave_images_none.html", build: images(brave.BuildRequest, 1, true), markers: braveImages},
 
-	{engine: mojeek.Name, label: "mojeek challenge", file: mojeekChallengeFile, probe: true, probeOnly: true, mode: plainMode,
+	{engine: mojeek.Name, label: "mojeek challenge", file: mojeekChallengeFile, probe: true, probeOnly: true,
 		build:   func(_, _ string) (*netx.Request, error) { return mojeek.ChallengeRequest(), nil },
 		markers: mojeekChallenge},
-	{engine: mojeek.Name, label: "mojeek verify", file: mojeekVerifyFile, probe: true, probeOnly: true, mode: plainMode,
+	{engine: mojeek.Name, label: "mojeek verify", file: mojeekVerifyFile, probe: true, probeOnly: true,
 		build: func(_, _ string) (*netx.Request, error) { return mojeek.ChallengeRequest(), nil },
 		do:    probeVerify, judge: verifyVerdict},
-	{engine: mojeek.Name, file: "mojeek_preferences.html", mode: plainMode,
+	{engine: mojeek.Name, file: "mojeek_preferences.html",
 		build:   func(_, _ string) (*netx.Request, error) { return mojeek.PreferencesRequest(), nil },
 		markers: markers{results: []string{"<form"}}},
-	{engine: mojeek.Name, label: "mojeek web, no token", file: "mojeek_web_nocookie.html", probe: true, probeOnly: true, build: web(mojeek.BuildRequest, 1, false), mode: plainMode, markers: mojeekWeb},
-	{engine: mojeek.Name, file: "mojeek_web.html", token: true, build: web(mojeek.BuildRequest, 1, false), mode: plainMode, markers: mojeekWeb},
-	{engine: mojeek.Name, file: "mojeek_web_p2.html", token: true, build: web(mojeek.BuildRequest, 2, false), mode: plainMode, markers: mojeekWeb},
-	{engine: mojeek.Name, file: "mojeek_web_none.html", token: true, build: web(mojeek.BuildRequest, 1, true), mode: plainMode, markers: mojeekWeb},
+	{engine: mojeek.Name, label: "mojeek web, no token", file: "mojeek_web_nocookie.html", probe: true, probeOnly: true, build: web(mojeek.BuildRequest, 1, false), markers: mojeekWeb},
+	{engine: mojeek.Name, file: "mojeek_web.html", token: true, build: web(mojeek.BuildRequest, 1, false), markers: mojeekWeb},
+	{engine: mojeek.Name, file: "mojeek_web_p2.html", token: true, build: web(mojeek.BuildRequest, 2, false), markers: mojeekWeb},
+	{engine: mojeek.Name, file: "mojeek_web_none.html", token: true, build: web(mojeek.BuildRequest, 1, true), markers: mojeekWeb},
 
 	// Startpage's row runs the engine's own handshake (the home page for
 	// the sc code, and any challenge on the way) before the search. Its
 	// request here is the search without an sc code.
-	{engine: startpage.Name, label: "startpage web", file: "startpage_web.html", probe: true, probeOnly: true, mode: plainMode,
+	{engine: startpage.Name, label: "startpage web", file: "startpage_web.html", probe: true, probeOnly: true,
 		build: func(q, _ string) (*netx.Request, error) { return startpage.SearchRequest(query(q, engine.Web, 1), "") },
 		do:    probeStartpage, markers: startpageWeb},
 }
@@ -243,10 +225,10 @@ func parseFlags(args []string, stdout, stderr io.Writer) (*config, error) {
 		lookupURL: [2]string{"https://api.ipify.org", "https://api6.ipify.org"}}
 	enginesFlag := fs.String("engine", "all", "engines to fetch, comma-separated: "+strings.Join(engineNames, ", ")+", or all")
 	fs.StringVar(&cfg.out, "out", "fixtures", "folder for raw/ and scrubbed/")
-	fs.BoolVar(&cfg.probe, "probe", false, "send each engine's requests in every client mode, print a table and save nothing")
+	fs.BoolVar(&cfg.probe, "probe", false, "send each engine's requests, print a table and save nothing")
 	fs.StringVar(&cfg.query, "q", defaultQuery, "query that should have results")
 	fs.StringVar(&cfg.none, "none", defaultNoResults, "query that should have none")
-	fs.StringVar(&cfg.proxy, "proxy", "", "proxy URL for every request: http://, https://, socks5:// or socks5h:// (not for HTTP/3)")
+	fs.StringVar(&cfg.proxy, "proxy", "", "proxy URL for every request: http://, https://, socks5:// or socks5h://")
 	fs.BoolVar(&cfg.ipv4, "ipv4", false, "use IPv4 only")
 	fs.DurationVar(&cfg.timeout, "timeout", 20*time.Second, "time limit per request")
 	fs.DurationVar(&cfg.delay, "delay", 3*time.Second, "pause between requests")
@@ -308,26 +290,21 @@ func parseEngines(s string) ([]string, error) {
 	return out, nil
 }
 
-// clients makes each client mode once, when first needed.
+// clients makes the client once, when first needed.
 type clients struct {
-	opts netx.Options
-	made map[mode]netx.Client
-	errs map[mode]error
+	opts   netx.Options
+	client netx.Client
+	err    error
 }
 
-func (c *clients) get(m mode) (netx.Client, error) {
-	if cl, ok := c.made[m]; ok {
-		return cl, c.errs[m]
+func (c *clients) get() (netx.Client, error) {
+	if c.client == nil && c.err == nil {
+		var p *netx.Plain
+		if p, c.err = netx.NewPlain(c.opts); c.err == nil {
+			c.client = p
+		}
 	}
-	var cl netx.Client
-	var err error
-	if m.mode == netx.ModePlain {
-		cl, err = netx.NewPlain(c.opts)
-	} else {
-		cl, err = full.New(c.opts, m.http3)
-	}
-	c.made[m], c.errs[m] = cl, err
-	return cl, err
+	return c.client, c.err
 }
 
 func runMain(ctx context.Context, cfg *config) error {
@@ -336,11 +313,7 @@ func runMain(ctx context.Context, cfg *config) error {
 	} else if fallback {
 		fmt.Fprintln(cfg.stderr, "fetchfixtures: the host has no CA roots; using the embedded bundle")
 	}
-	cl := &clients{
-		opts: netx.Options{Proxy: cfg.proxy, ForceIPv4: cfg.ipv4},
-		made: map[mode]netx.Client{},
-		errs: map[mode]error{},
-	}
+	cl := &clients{opts: netx.Options{Proxy: cfg.proxy, ForceIPv4: cfg.ipv4}}
 	if cfg.probe {
 		return probe(ctx, cfg, cl)
 	}
@@ -429,7 +402,7 @@ func probeVerify(ctx context.Context, c netx.Client, _, _ string) (*netx.Respons
 }
 
 // probeStartpage is Startpage's row of the probe: a new engine, so a new
-// handshake in each client mode, and the search for q.
+// handshake, and the search for q.
 func probeStartpage(ctx context.Context, c netx.Client, q, _ string) (*netx.Response, *netx.Request, error) {
 	return startpage.New().Fetch(ctx, c, query(q, engine.Web, 1))
 }
@@ -496,8 +469,6 @@ func shortProto(p string) string {
 		return "h1"
 	case "HTTP/2.0":
 		return "h2"
-	case "HTTP/3.0":
-		return "h3"
 	}
 	return p
 }
@@ -513,8 +484,6 @@ func shortErr(err error) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "error: timeout"
-	case errors.Is(err, full.ErrHTTP3Proxy):
-		return "n/a with a proxy"
 	case errors.Is(err, netx.ErrBodyTooLarge):
 		return "error: body over 2 MB"
 	case errors.Is(err, netx.ErrTooManyRedirects):
@@ -533,7 +502,6 @@ func shortErr(err error) string {
 		{"lookup ", "DNS lookup failed"},
 		{"connection refused", "connection refused"},
 		{"network is unreachable", "network unreachable"},
-		{"no recent network activity", "timeout (no QUIC reply)"},
 		{"timeout", "timeout"},
 		{"certificate", "certificate refused"},
 		{"connection reset", "connection reset"},
@@ -542,7 +510,6 @@ func shortErr(err error) string {
 			return "error: " + c.short
 		}
 	}
-	s = strings.TrimPrefix(s, "netx/full: ")
 	if len(s) > 32 {
 		s = s[:29] + "..."
 	}
@@ -552,42 +519,29 @@ func shortErr(err error) string {
 func probe(ctx context.Context, cfg *config, cl *clients) error {
 	ts := selected(cfg, true)
 	fmt.Fprintf(cfg.stdout, "fetchfixtures %s -probe at %s, query %q\n", version, time.Now().UTC().Format(time.RFC3339), cfg.query)
-	fmt.Fprintln(cfg.stdout, "* marks the mode each engine uses. A cell is status, protocol, size and a first look by markers.")
+	fmt.Fprintln(cfg.stdout, "An answer is status, protocol, size and a first look by markers.")
 	fmt.Fprintln(cfg.stdout)
 	tw := tabwriter.NewWriter(cfg.stdout, 2, 8, 3, ' ', 0)
 	fmt.Fprintln(cfg.stderr, "probing; the table follows when every request is done")
-	head := []string{"target"}
-	for _, m := range modes {
-		head = append(head, m.name)
-	}
-	fmt.Fprintln(tw, strings.Join(head, "\t"))
-	first := true
-	for _, t := range ts {
-		row := []string{t.label}
-		for _, m := range modes {
-			if !first {
-				sleep(ctx, cfg.delay)
-			}
-			first = false
-			cell := ""
-			c, err := cl.get(m)
-			if err == nil {
-				var resp *netx.Response
-				resp, _, err = send(ctx, cfg, c, t, nil)
-				if err == nil {
-					cell = fmt.Sprintf("%d %s %s %s", resp.StatusCode, shortProto(resp.Proto), size(len(resp.Body)), look(t, resp))
-				}
-			}
-			if err != nil {
-				cell = shortErr(err)
-			}
-			if m == t.mode {
-				cell = "* " + cell
-			}
-			fmt.Fprintf(cfg.stderr, "  %s, %s: %s\n", t.label, m.name, cell)
-			row = append(row, cell)
+	fmt.Fprintln(tw, "target\tanswer")
+	for i, t := range ts {
+		if i > 0 {
+			sleep(ctx, cfg.delay)
 		}
-		fmt.Fprintln(tw, strings.Join(row, "\t"))
+		cell := ""
+		c, err := cl.get()
+		if err == nil {
+			var resp *netx.Response
+			resp, _, err = send(ctx, cfg, c, t, nil)
+			if err == nil {
+				cell = fmt.Sprintf("%d %s %s %s", resp.StatusCode, shortProto(resp.Proto), size(len(resp.Body)), look(t, resp))
+			}
+		}
+		if err != nil {
+			cell = shortErr(err)
+		}
+		fmt.Fprintf(cfg.stderr, "  %s: %s\n", t.label, cell)
+		fmt.Fprintln(tw, t.label+"\t"+cell)
 	}
 	fmt.Fprintln(cfg.stderr)
 	return tw.Flush()
@@ -639,13 +593,13 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 		if i > 0 {
 			sleep(ctx, cfg.delay)
 		}
-		c, err := cl.get(t.mode)
+		c, err := cl.get()
 		if err == nil && t.token && !shaken {
 			shaken = true
 			var calls []call
 			token, calls, tokenErr = handshake(ctx, cfg, c)
 			for _, hc := range calls {
-				ht := target{engine: mojeek.Name, file: mojeekChallengeFile, mode: t.mode, markers: mojeekChallenge}
+				ht := target{engine: mojeek.Name, file: mojeekChallengeFile, markers: mojeekChallenge}
 				if hc.req.Method == http.MethodPost {
 					ht.file, ht.judge = mojeekVerifyFile, verifyVerdict
 				}
@@ -773,7 +727,7 @@ func headersFile(t target, req *netx.Request, resp *netx.Response) []byte {
 	if method == "" {
 		method = http.MethodGet
 	}
-	fmt.Fprintf(&b, "# %s, client %s, %s\n", t.engine, t.mode.name, time.Now().UTC().Format(time.RFC3339))
+	fmt.Fprintf(&b, "# %s, client plain, %s\n", t.engine, time.Now().UTC().Format(time.RFC3339))
 	fmt.Fprintf(&b, "> %s %s\n", method, req.URL)
 	for _, k := range sortedKeys(req.Header) {
 		for _, v := range req.Header[k] {

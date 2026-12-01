@@ -340,7 +340,7 @@ func TestBuildEngines(t *testing.T) {
 		t.Errorf("order %v, registry %v", es.order, es.registry.IDs())
 	}
 	for _, id := range want {
-		if c := es.client(id); c == nil || c.Mode() != netx.ModePlain {
+		if c, ok := es.client(id).(*netx.Plain); !ok || c == nil {
 			t.Errorf("%s client %v", id, c)
 		}
 	}
@@ -374,7 +374,7 @@ func TestBuildEngines(t *testing.T) {
 	}
 	cfg.Engines["startpage"] = config.EngineConfig{Enabled: true, Weight: 1}
 	es5, err := buildEngines(cfg)
-	if err != nil || !reflect.DeepEqual(es5.order, append(want, "startpage")) || es5.client("startpage").Mode() != netx.ModePlain {
+	if err != nil || !reflect.DeepEqual(es5.order, append(want, "startpage")) || es5.client("startpage") == nil {
 		t.Errorf("startpage on: %v, %v", es5.order, err)
 	}
 	es5.close()

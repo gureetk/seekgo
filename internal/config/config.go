@@ -91,8 +91,9 @@ type SearchConfig struct {
 // engines.
 type OutboundConfig struct {
 	Rate string `toml:"rate"`
-	// UserAgent is the plain client's User-Agent, also sent by the image
-	// proxy. Empty means the built-in current Firefox on Linux.
+	// UserAgent is the User-Agent of the requests to the engines, also
+	// sent by the image proxy. Empty means the built-in current Firefox on
+	// Linux.
 	UserAgent string `toml:"user_agent"`
 	// Proxy is an optional http://, https://, socks5:// or socks5h://
 	// URL for every engine request. Empty means a direct connection.

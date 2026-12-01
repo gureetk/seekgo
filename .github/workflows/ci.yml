@@ -65,13 +65,6 @@ jobs:
       - run: go test -race ./...
         env:
           GOFLAGS: -modfile=go.release.mod
-      - name: Full client without -race (its HTTP/3 tests skip under -race)
-        env:
-          GOFLAGS: -modfile=go.release.mod
-        run: |
-          set -o pipefail
-          go test -count=1 -v ./internal/netx/full/ | tee full.log
-          if grep -q -- '--- SKIP' full.log; then echo "full client tests were skipped"; exit 1; fi
       - name: Measuring run without -race, for its figures (no engine is asked)
         env:
           GOFLAGS: -modfile=go.release.mod
@@ -129,10 +122,6 @@ jobs:
             echo "${name}: ${size} bytes" | tee -a "$GITHUB_STEP_SUMMARY"
           done
           go version -m "dist/fetchfixtures-linux-${GOARCH}" | grep -E '^\s+(go|dep)\s' | tee -a "$GITHUB_STEP_SUMMARY"
-          # seekgo must not link the full client mode.
-          if go version -m "dist/seekgo-linux-${GOARCH}" | grep -q azuretls; then
-            echo "seekgo links azuretls-client"; exit 1
-          fi
       - uses: actions/upload-artifact@v7
         with:
           name: seekgo-linux-${{ matrix.goarch }}

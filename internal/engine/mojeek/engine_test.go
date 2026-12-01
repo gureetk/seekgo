@@ -40,8 +40,6 @@ type fakeMojeek struct {
 	requests []*netx.Request
 }
 
-func (f *fakeMojeek) Mode() string { return netx.ModePlain }
-
 func (f *fakeMojeek) Do(ctx context.Context, r *netx.Request) (*netx.Response, error) {
 	f.mu.Lock()
 	f.requests = append(f.requests, r)
