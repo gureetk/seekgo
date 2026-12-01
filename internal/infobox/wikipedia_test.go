@@ -600,20 +600,45 @@ func TestLookupSharesRunningRequests(t *testing.T) {
 	}
 }
 
+// Wikipedia's page summaries name their thumbnails on thumb.wikimedia.org,
+// with a query. The box keeps the address as given.
+func TestLookupThumbnailOnThumbHost(t *testing.T) {
+	const want = "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e6/Red_Panda_%2824986761703%29.jpg/330px-Red_Panda_%2824986761703%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+	f := &fakeWiki{
+		opensearch: reply{status: 200, body: fixture(t, "opensearch_synthetic.json")},
+		summary:    reply{status: 200, body: fixture(t, "summary_thumb_host_synthetic.json")},
+	}
+	box, err := newClient(t, f, nil).Lookup(context.Background(), "red panda")
+	if err != nil || box == nil {
+		t.Fatalf("%+v, %v", box, err)
+	}
+	if box.Image != want || box.RefusedImageHost != "" {
+		t.Errorf("Image %q, RefusedImageHost %q; want Image %q", box.Image, box.RefusedImageHost, want)
+	}
+}
+
 func TestLookupThumbnailHosts(t *testing.T) {
 	const base = `{"type":"standard","title":"Example Lighthouse","extract":"Text.","thumbnail":{"source":%q}}`
-	for _, c := range []struct{ src, want string }{
-		{"https://upload.wikimedia.org/a/b.jpg", "https://upload.wikimedia.org/a/b.jpg"},
-		{"http://upload.wikimedia.org/a/b.jpg", ""},
-		{"https://example.org/a.jpg", ""},
-		{"https://upload.wikimedia.org.evil.example/a.jpg", ""},
-		{"https://evil.example/upload.wikimedia.org/a.jpg", ""},
-		{"https://user:pw@upload.wikimedia.org/a.jpg", ""},
-		{"//upload.wikimedia.org/a.jpg", ""},
-		{"data:image/png;base64,AAAA", ""},
-		{"javascript:alert(1)", ""},
-		{"", ""},
-		{"https://upload.wikimedia.org/" + strings.Repeat("a", maxImageLen), ""},
+	// refused is the host the box names for the server's log when it
+	// refuses a thumbnail: the host only, never the address.
+	for _, c := range []struct{ src, want, refused string }{
+		{"https://upload.wikimedia.org/a/b.jpg", "https://upload.wikimedia.org/a/b.jpg", ""},
+		{"https://thumb.wikimedia.org/a/b.jpg/330px-b.jpg?utm_source=x&utm_content=thumbnail", "https://thumb.wikimedia.org/a/b.jpg/330px-b.jpg?utm_source=x&utm_content=thumbnail", ""},
+		{"http://upload.wikimedia.org/a/b.jpg", "", "upload.wikimedia.org"},
+		{"http://thumb.wikimedia.org/a/b.jpg", "", "thumb.wikimedia.org"},
+		{"https://thumb.wikimedia.org:443/a/b.jpg", "", "thumb.wikimedia.org:443"},
+		{"https://upload.wikimedia.org:8443/a/b.jpg", "", "upload.wikimedia.org:8443"},
+		{"https://example.org/a.jpg", "", "example.org"},
+		{"https://upload.wikimedia.org.evil.example/a.jpg", "", "upload.wikimedia.org.evil.example"},
+		{"https://thumb.wikimedia.org.example/a.jpg", "", "thumb.wikimedia.org.example"},
+		{"https://evil.example/upload.wikimedia.org/a.jpg", "", "evil.example"},
+		{"https://user:pw@upload.wikimedia.org/a.jpg", "", "upload.wikimedia.org"},
+		{"https://user@thumb.wikimedia.org/a.jpg", "", "thumb.wikimedia.org"},
+		{"//upload.wikimedia.org/a.jpg", "", "upload.wikimedia.org"},
+		{"data:image/png;base64,AAAA", "", ""},
+		{"javascript:alert(1)", "", ""},
+		{"", "", ""},
+		{"https://upload.wikimedia.org/" + strings.Repeat("a", maxImageLen), "", "upload.wikimedia.org"},
 	} {
 		body := []byte(strings.Replace(base, "%q", jsonString(c.src), 1))
 		f := &fakeWiki{
@@ -624,8 +649,9 @@ func TestLookupThumbnailHosts(t *testing.T) {
 		if err != nil || box == nil {
 			t.Fatalf("%q: %+v, %v", c.src, box, err)
 		}
-		if box.Image != c.want {
-			t.Errorf("thumbnail %q gave Image %q, want %q", c.src, box.Image, c.want)
+		if box.Image != c.want || box.RefusedImageHost != c.refused {
+			t.Errorf("thumbnail %q gave Image %q, RefusedImageHost %q; want %q, %q",
+				c.src, box.Image, box.RefusedImageHost, c.want, c.refused)
 		}
 	}
 }

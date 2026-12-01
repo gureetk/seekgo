@@ -1,0 +1,49 @@
+{
+  "type": "standard",
+  "title": "Red panda",
+  "displaytitle": "<span class=\"mw-page-title-main\">Red panda</span>",
+  "namespace": {
+    "id": 0,
+    "text": ""
+  },
+  "wikibase_item": "Q0",
+  "titles": {
+    "canonical": "Red_panda",
+    "normalized": "Red panda",
+    "display": "<span class=\"mw-page-title-main\">Red panda</span>"
+  },
+  "pageid": 2,
+  "thumbnail": {
+    "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e6/Red_Panda_%2824986761703%29.jpg/330px-Red_Panda_%2824986761703%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+    "width": 330,
+    "height": 219
+  },
+  "originalimage": {
+    "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e6/Red_Panda_%2824986761703%29.jpg/3840px-Red_Panda_%2824986761703%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+    "width": 3900,
+    "height": 2583
+  },
+  "lang": "en",
+  "dir": "ltr",
+  "revision": "1",
+  "tid": "00000000-0000-0000-0000-000000000000",
+  "timestamp": "2026-01-01T00:00:00Z",
+  "description": "Hand-made summary in the shape of Wikipedia's answer for Red_panda, used by Seekgo's tests",
+  "description_source": "local",
+  "content_urls": {
+    "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Red_panda",
+      "revisions": "https://en.wikipedia.org/wiki/Red_panda?action=history",
+      "edit": "https://en.wikipedia.org/wiki/Red_panda?action=edit",
+      "talk": "https://en.wikipedia.org/wiki/Talk:Red_panda"
+    },
+    "mobile": {
+      "page": "https://en.m.wikipedia.org/wiki/Red_panda",
+      "revisions": "https://en.m.wikipedia.org/wiki/Special:History/Red_panda",
+      "edit": "https://en.m.wikipedia.org/wiki/Red_panda?action=edit",
+      "talk": "https://en.m.wikipedia.org/wiki/Talk:Red_panda"
+    }
+  },
+  "extract": "This text is invented for Seekgo's tests and is not the article's. Only the thumbnail and the original image are Wikipedia's own answer, which names its pictures on Wikimedia's newer thumbnail host, with a query.",
+  "extract_html": "<p>This text is invented for Seekgo's tests and is not the article's. Only the thumbnail and the original image are Wikipedia's own answer, which names its pictures on Wikimedia's newer thumbnail host, with a query.</p>"
+}

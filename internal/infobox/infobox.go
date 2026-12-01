@@ -40,6 +40,10 @@ type Box struct {
 	// Image is the address of a thumbnail on the source's image host.
 	// The server never links it: it signs it for the image proxy.
 	Image string
+	// RefusedImageHost is the host of a thumbnail that the source named
+	// and Image left out, for the server's debug log. It holds the host
+	// only, never the address, and no page or JSON answer shows it.
+	RefusedImageHost string `json:"-"`
 	// Source names where the box came from, shown as "source: <name>", or
 	// is empty when the box is computed here.
 	Source string

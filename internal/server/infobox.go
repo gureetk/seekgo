@@ -94,6 +94,11 @@ func (s *Server) startInfobox(ctx context.Context, q engine.Query, opts searchOp
 			s.log.Debug("wikipedia: no box", "error", s.errText(err, q.Text))
 			return
 		}
+		if b != nil && b.RefusedImageHost != "" {
+			// The host only: so that a move of Wikipedia's thumbnails
+			// shows, without the address or the search text.
+			s.log.Debug("wikipedia: thumbnail refused", "host", b.RefusedImageHost)
+		}
 		found = s.makeInfobox(b, opts.directImages)
 	}()
 	var once sync.Once

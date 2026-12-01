@@ -96,4 +96,5 @@ page text is copied.
 - `wikipedia/opensearch_synthetic.json`: the opensearch action (`/w/api.php?action=opensearch&search=<topic>&limit=1&namespace=0&format=json`): `[query, [titles], [descriptions], [urls]]`, here with one match.
 - `wikipedia/summary_synthetic.json`: the REST page summary (`/api/rest_v1/page/summary/<title>`) of a standard article, with a thumbnail.
 - `wikipedia/summary_disambiguation_synthetic.json`: the same for a disambiguation page (`"type": "disambiguation"`), which gets no box.
+- `wikipedia/summary_thumb_host_synthetic.json`: the same shape for `Red_panda` (M17). Its `thumbnail` and `originalimage` are Wikipedia's own answer of 2026-11-30, on `thumb.wikimedia.org` and with a query; the rest is invented, the extract included.
 - `wikipedia/summary_synthetic.golden.json`: the box that the lookup makes from the first two. Rewrite it with `go test ./internal/infobox -run TestLookupGolden -update` and review the diff by hand.
