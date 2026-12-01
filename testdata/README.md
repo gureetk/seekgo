@@ -27,6 +27,12 @@ makes for page elements; Mojeek's feedback `data-id`; DuckDuckGo's `ti` and
 keeps its length and shape, and a masked clock is zeros of the same length.
 Thirteen pages changed; no golden file did.
 
+On 2026-12-01 (M17) the captured pages were scrubbed again by the rules of
+internal/scrub/shapes.go: the place field of Brave's page data
+(`geoLocation`) in three pages, which became `0x0`, and Bing's
+serving-site code (`DA`) in the four Bing web pages, which became
+`XXXX00`; one value each. No golden file changed.
+
 The Startpage pages (M15) were captured on 2026-11-30 by seekgo-probe 0.8,
 scrubbed by it and checked by the director, who then masked the `ep`, `ek`
 and `ekdata` values of every Anonymous View link, which Startpage issues
