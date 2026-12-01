@@ -32,6 +32,7 @@ func (s *Server) render(w http.ResponseWriter, name string, data any) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Referrer-Policy", referrerPolicy(name))
 	_, _ = buf.WriteTo(w)
 }
 

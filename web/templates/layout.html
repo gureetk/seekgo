@@ -1,13 +1,13 @@
 {{/* SPDX-License-Identifier: AGPL-3.0-or-later */}}
 {{/* Shared parts of every page. "head" takes a headData: the page title,
-and the theme chosen in Preferences, if any. */}}
+the theme chosen in Preferences, if any, and the page's Referrer-Policy. */}}
 {{define "head" -}}
 <!doctype html>
 <html lang="{{lang}}"{{with .Theme}} data-theme="{{.}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="{{.Referrer}}">
 <meta name="color-scheme" content="light dark">
 <title>{{.Title}}</title>
 <link rel="stylesheet" href="/static/style.css">

@@ -428,7 +428,7 @@ func TestPreferencesPage(t *testing.T) {
 	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("status %d", w.Code)
 	}
-	checkSecurityHeaders(t, w)
+	checkSecurityHeadersWith(t, w, "same-origin")
 	body := w.Body.String()
 	checkNoScriptOrInlineStyle(t, body)
 	for _, want := range []string{

@@ -55,9 +55,16 @@ func get(t *testing.T, h http.Handler, target string, mod func(*http.Request)) *
 
 func checkSecurityHeaders(t *testing.T, w *httptest.ResponseRecorder) {
 	t.Helper()
+	checkSecurityHeadersWith(t, w, "no-referrer")
+}
+
+// checkSecurityHeadersWith is checkSecurityHeaders for a page with this
+// Referrer-Policy.
+func checkSecurityHeadersWith(t *testing.T, w *httptest.ResponseRecorder, referrer string) {
+	t.Helper()
 	want := map[string]string{
 		"Content-Security-Policy": ContentSecurityPolicy,
-		"Referrer-Policy":         "no-referrer",
+		"Referrer-Policy":         referrer,
 		"X-Content-Type-Options":  "nosniff",
 	}
 	for k, v := range want {
