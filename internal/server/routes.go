@@ -17,6 +17,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /search", s.handleSearch)
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("GET /opensearch.xml", s.handleOpenSearch)
+	mux.HandleFunc("GET /favicon.ico", s.handleFavicon)
 	mux.HandleFunc("GET /engines", s.handleEngines)
 	mux.HandleFunc("POST /engines", s.handleEngineRetry)
 	mux.HandleFunc("GET /preferences", s.handlePreferences)

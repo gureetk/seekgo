@@ -36,6 +36,24 @@ func (s *Server) render(w http.ResponseWriter, name string, data any) {
 	_, _ = buf.WriteTo(w)
 }
 
+// staticTypes are the Content-Type of the icon files. The server names them
+// itself and does not look them up from the system, because the container
+// has no type table and Go's built-in one has no .ico.
+var staticTypes = map[string]string{
+	"favicon.ico":          "image/x-icon",
+	"favicon.svg":          "image/svg+xml",
+	"apple-touch-icon.png": "image/png",
+}
+
+// setStaticHeaders sets the cache header of /static/ and, for the icon
+// files, their type.
+func setStaticHeaders(w http.ResponseWriter, name string) {
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	if ct, ok := staticTypes[name]; ok {
+		w.Header().Set("Content-Type", ct)
+	}
+}
+
 func (s *Server) staticHandler() http.Handler {
 	files := http.StripPrefix("/static/", http.FileServerFS(s.static))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -43,9 +61,17 @@ func (s *Server) staticHandler() http.Handler {
 			http.NotFound(w, r) // no directory listings
 			return
 		}
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		setStaticHeaders(w, strings.TrimPrefix(r.URL.Path, "/static/"))
 		files.ServeHTTP(w, r)
 	})
+}
+
+// handleFavicon serves /favicon.ico: the file of /static/favicon.ico, at the
+// address that browsers ask for by themselves on an answer that has no
+// head, such as the JSON answer or a picture opened on its own.
+func (s *Server) handleFavicon(w http.ResponseWriter, r *http.Request) {
+	setStaticHeaders(w, "favicon.ico")
+	http.ServeFileFS(w, r, s.static, "favicon.ico")
 }
 
 type openSearchURL struct {
@@ -55,11 +81,20 @@ type openSearchURL struct {
 	Template string `xml:"template,attr"`
 }
 
+// openSearchImage is the icon of the description: its text is the address.
+type openSearchImage struct {
+	Height int    `xml:"height,attr"`
+	Width  int    `xml:"width,attr"`
+	Type   string `xml:"type,attr"`
+	URL    string `xml:",chardata"`
+}
+
 type openSearchDescription struct {
 	XMLName       xml.Name        `xml:"http://a9.com/-/spec/opensearch/1.1/ OpenSearchDescription"`
 	ShortName     string          `xml:"ShortName"`
 	Description   string          `xml:"Description"`
 	InputEncoding string          `xml:"InputEncoding"`
+	Image         openSearchImage `xml:"Image"`
 	URLs          []openSearchURL `xml:"Url"`
 }
 
@@ -73,6 +108,7 @@ func (s *Server) handleOpenSearch(w http.ResponseWriter, r *http.Request) {
 		ShortName:     "Seekgo",
 		Description:   "Seekgo metasearch",
 		InputEncoding: "UTF-8",
+		Image:         openSearchImage{Height: 16, Width: 16, Type: "image/x-icon", URL: base + "/favicon.ico"},
 		URLs: []openSearchURL{
 			{Type: "text/html", Method: "get", Template: base + "/search?q={searchTerms}"},
 			{Type: "application/opensearchdescription+xml", Rel: "self", Template: base + "/opensearch.xml"},
