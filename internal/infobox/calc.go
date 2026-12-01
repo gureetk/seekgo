@@ -5,6 +5,7 @@ package infobox
 import (
 	"errors"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -60,7 +61,7 @@ func Calculate(query string) (b *Box, ok bool) {
 		}
 	}()
 	query = strings.TrimSpace(query)
-	if query == "" || utf8.RuneCountInString(query) > MaxCalcLen {
+	if query == "" || utf8.RuneCountInString(query) > MaxCalcLen || numberRun(query) {
 		return nil, false
 	}
 	toks, err := lex(query)
@@ -84,10 +85,30 @@ func Calculate(query string) (b *Box, ok bool) {
 // that the expression is valid or that it fits the limits, so it also
 // holds for input that Calculate rejects. The server keeps such a query
 // away from Wikipedia: a calculation is never sent there.
+//
+// A date or a phone number is not arithmetic (see numberRun): it gets no
+// box, and it is treated like any other text.
 func LooksLikeArithmetic(query string) bool {
-	toks, err := lex(strings.TrimSpace(query))
+	query = strings.TrimSpace(query)
+	if numberRun(query) {
+		return false
+	}
+	toks, err := lex(query)
 	return err == nil && arithmetic(toks)
 }
+
+// numberRun reports a query that is, as a whole, three or more whole
+// numbers joined by the same sign, - or /, with no spaces: a date such as
+// 2024-11-30 or 30/11/2024, or a phone number such as 555-123-4567. Its
+// signs make it an expression, but nobody who types it wants -17 or
+// 0.00134 for an answer. Two numbers (24/7, 10-3) are a calculation, and
+// so is anything with a space, a bracket, a decimal point or two
+// different signs.
+func numberRun(query string) bool {
+	return numberRunRE.MatchString(query)
+}
+
+var numberRunRE = regexp.MustCompile(`^(?:[0-9]+(?:-[0-9]+){2,}|[0-9]+(?:/[0-9]+){2,})$`)
 
 // arithmetic is the "looks like arithmetic" rule on lexed input: an
 // operand (a number or a constant) and an operator, or a function.
