@@ -6,11 +6,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -42,8 +44,9 @@ const measureSecret = "the measuring run's secret"
 func TestMeasure(t *testing.T) {
 	measure.SkipUnlessAsked(t)
 	host := newHeldPictures(t, MaxConcurrent)
+	cacheDir := t.TempDir()
 	child := measure.StartChild(t, "TestMeasureChild", "imgproxy",
-		"SEEKGO_MEASURE_PICTURES="+host.addr, "SEEKGO_MEASURE_DIR="+t.TempDir())
+		"SEEKGO_MEASURE_PICTURES="+host.addr, "SEEKGO_MEASURE_DIR="+cacheDir)
 	var addr string
 	child.Ask(t, &addr, "addr")
 	signer, err := NewSigner(measureSecret)
@@ -98,6 +101,12 @@ func TestMeasure(t *testing.T) {
 	sample("sample", fmt.Sprintf("holding %d pictures of %s", MaxConcurrent, measure.MB(MaxBodyBytes)))
 	host.release()
 	wg.Wait()
+	// The proxy writes a picture to the disk cache after it has served
+	// it, so the clients can have every picture before the files are in
+	// place. The second round must find all of them there.
+	if err := waitCached(cacheDir, MaxConcurrent, time.Minute); err != nil {
+		t.Fatalf("%v; child's stderr:\n%s", err, child.Stderr())
+	}
 	sample("sample", "after serving them and writing them to the disk cache")
 	sample("settle", "the same, after a collection")
 	load().Wait()
@@ -160,6 +169,41 @@ func TestMeasureChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// waitCached waits until the disk cache under dir holds n pictures, or
+// for at most limit.
+func waitCached(dir string, n int, limit time.Duration) error {
+	deadline := time.Now().Add(limit)
+	for {
+		got, err := cachedPictures(filepath.Join(dir, cacheSubdir))
+		if err != nil {
+			return err
+		}
+		if got >= n {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the disk cache holds %d pictures after %v, want %d", got, limit, n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// cachedPictures counts the files in the cache's folders, leaving out the
+// temporary files that a write renames into place.
+func cachedPictures(dir string) (int, error) {
+	n := 0
+	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type().IsRegular() && !strings.HasPrefix(d.Name(), ".tmp-") {
+			n++
+		}
+		return nil
+	})
+	return n, err
 }
 
 type publicResolver struct{}
