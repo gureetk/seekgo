@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Package engine holds what all search engines share. Each engine lives in
-// a sub-package named as in the config (bing, brave, duckduckgo, mojeek)
-// and exports a pure BuildRequest(Query). This package never imports those
-// sub-packages.
+// a sub-package named as in the config (bing, brave, duckduckgo, mojeek,
+// startpage) and exports a pure function that builds its request from a
+// Query: BuildRequest, or Startpage's SearchRequest, which also takes the
+// code from its home page. This package never imports those sub-packages.
 //
 // The package holds the Engine interface (engine.go), the Query type
 // (this file), the Result type, the typed errors and the outcome of one

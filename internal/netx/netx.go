@@ -5,10 +5,12 @@
 //
 // There are two client modes, set per engine:
 //
-//   - plain (this package): Go's net/http. Bing, DuckDuckGo and Mojeek use it.
+//   - plain (this package): Go's net/http. Every engine uses it.
 //   - full (package netx/full): a Chrome-like handshake through
-//     azuretls-client, with an HTTP/3 option. Brave uses it. It lives in its
-//     own package so that only binaries that import it link azuretls-client.
+//     azuretls-client, with an HTTP/3 option. No engine uses it in this
+//     version: Brave web, which did, is left out, and fetchfixtures has it
+//     for probing. It lives in its own package so that only binaries that
+//     import it link azuretls-client.
 //
 // Both modes cap redirects at MaxRedirects and bodies at MaxBodySize, take
 // cookies as an explicit map per request, and support a proxy (HTTP or
