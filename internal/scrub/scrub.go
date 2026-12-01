@@ -4,8 +4,9 @@
 // bodies: IP addresses, cookie values, session tokens and places. It
 // follows the scrub rules of the M3 brief (the director's capture tool,
 // version 0.4), the additions of the M4 brief (version 0.6), those of the
-// M8 brief (version 0.7), rules 11 to 18 of the M8b brief and the
-// Startpage rules of the M15 brief (version 0.8, see startpage.go).
+// M8 brief (version 0.7), rules 11 to 18 of the M8b brief, the
+// Startpage rules of the M15 brief (version 0.8, see startpage.go) and the
+// shapes of the M17 brief (see shapes.go).
 //
 // Use it in two passes over all the pages of one run: Learn every page
 // (and AddCookieValues for every Set-Cookie value seen), then Scrub each.
@@ -175,6 +176,8 @@ func (s *Scrubber) learnText(body string, inBlock bool) {
 	}
 	long := func(v span) { addToken(v.text(body), minTokenGlobal) }
 	eachField(body, isTokenName, func(_ string, v span) { long(v) })
+	eachDottedToken(body, long)
+	eachElementToken(body, long)
 	eachURLParam(body, func(name string, v span) {
 		if isURLTokenName(name) {
 			long(v)
@@ -255,6 +258,8 @@ func (s *Scrubber) scrubText(body string, local []string, inBlock bool) string {
 			}
 		}
 		eachField(body, isTokenName, func(_ string, v span) { long(v) })
+		eachDottedToken(body, long)
+		eachElementToken(body, long)
 		eachURLParam(body, func(name string, v span) {
 			if isURLTokenName(name) {
 				long(v)

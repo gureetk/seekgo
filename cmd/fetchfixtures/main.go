@@ -10,7 +10,10 @@
 // the run fails. For each body it writes, it lists the random-looking
 // values still in it, by the name before each kind, so that a person looks
 // at each kind before the page is shared, and counts the base64 blocks that
-// hold JSON, which the scrub decodes and scrubs too.
+// hold JSON, which the scrub decodes and scrubs too. It also counts quoted
+// pairs of numbers that look like a place, and ads: an ad is chosen by
+// where the request came from, so a page with one is named as not to be
+// shared.
 //
 // Mojeek's searches need a token: fetchfixtures runs Mojeek's handshake
 // once, with the same solver as the server, saves its challenge and verify
@@ -653,6 +656,7 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 	}
 	s := scrub.New(scrub.Options{HostIPs: hostIPs, Hide: cfg.hide})
 	s.AddCookieValues(cookieValues...)
+	var withAds []string // pages with an ad, which are not shared
 	for _, p := range pages {
 		s.Learn(p)
 	}
@@ -670,9 +674,19 @@ func capture(ctx context.Context, cfg *config, cl *clients) error {
 			return err
 		}
 		blocks, changed := s.EncodedBlocks(p.Name)
-		fmt.Fprintf(cfg.stderr, "%-26s %s; %s\n", p.Name, blockReport(blocks, changed), opaqueReport(scrub.OpaqueKinds(out, start)))
+		line := fmt.Sprintf("%s; %s; %s", blockReport(blocks, changed), opaqueReport(scrub.OpaqueKinds(out, start)), coordReport(scrub.CoordPairs(out)))
+		if n := scrub.Ads(out); n > 0 {
+			line += fmt.Sprintf("; ads: %d, chosen by place: do not share this page", n)
+			withAds = append(withAds, p.Name)
+		}
+		fmt.Fprintf(cfg.stderr, "%-26s %s\n", p.Name, line)
 	}
-	fmt.Fprintf(cfg.stderr, "raw responses (keep on this host): %s\nscrubbed bodies (safe to share): %s\n", rawDir, scrubbedDir)
+	fmt.Fprintf(cfg.stderr, "raw responses (keep on this host): %s\n", rawDir)
+	if len(withAds) == 0 {
+		fmt.Fprintf(cfg.stderr, "scrubbed bodies (safe to share): %s\n", scrubbedDir)
+	} else {
+		fmt.Fprintf(cfg.stderr, "scrubbed bodies: %s; do not share %s: they hold ads chosen by place\n", scrubbedDir, strings.Join(withAds, ", "))
+	}
 	if len(failed) > 0 {
 		return fmt.Errorf("%d of %d failed: %s", len(failed), len(captured), strings.Join(failed, ", "))
 	}
@@ -718,6 +732,22 @@ func opaqueReport(kinds []scrub.OpaqueKind) string {
 		names = append(names, fmt.Sprintf("and %d more kinds", len(kinds)-maxOpaqueKinds))
 	}
 	return fmt.Sprintf("random values left: %d (%s); look at each kind before sharing", n, strings.Join(names, ", "))
+}
+
+// coordReport says how many quoted values in a scrubbed body look like a
+// place written as one string, by the name before each. The scrub leaves
+// them, because sizes and ratios look the same: a person decides.
+func coordReport(kinds []scrub.OpaqueKind) string {
+	if len(kinds) == 0 {
+		return "coordinate pairs left: none"
+	}
+	n := 0
+	var names []string
+	for _, k := range kinds {
+		n += k.Count
+		names = append(names, k.String())
+	}
+	return fmt.Sprintf("coordinate pairs left: %d (%s); look at each before sharing", n, strings.Join(names, ", "))
 }
 
 // headersFile describes a request and its response, for raw/.
