@@ -228,13 +228,20 @@ type navData struct {
 	Images bool
 	Pages  pager
 	Post   bool
+	// Repeat are the search's other parameters that each link and each
+	// small form carries on, beside q, categories and pageno.
+	Repeat []navParam
 }
+
+// navParam is one parameter of navData.Repeat: a name of the server's own
+// and a value that the server has checked.
+type navParam struct{ Name, Value string }
 
 // frameFuncs are the template functions that build those.
 var frameFuncs = map[string]any{
 	"head": func(title string, c chrome) headData { return headData{Title: title, Theme: c.Theme} },
 	"bar":  func(query string, c chrome) barData { return barData{Query: query, Post: c.Post} },
-	"nav": func(query string, images bool, p pager, c chrome) navData {
-		return navData{Query: query, Images: images, Pages: p, Post: c.Post}
+	"nav": func(query string, images bool, p pager, c chrome, repeat []navParam) navData {
+		return navData{Query: query, Images: images, Pages: p, Post: c.Post, Repeat: repeat}
 	},
 }

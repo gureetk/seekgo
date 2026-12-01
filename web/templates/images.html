@@ -7,7 +7,7 @@ the engines' own https addresses instead. */ -}}
 <body class="serp">
 {{template "skip"}}
 {{template "bar-images" (bar .Query .Chrome)}}
-{{template "tabs" (nav .Query true .Pages .Chrome)}}
+{{template "tabs" (nav .Query true .Pages .Chrome .Repeat)}}
 <main id="main" class="images">
 {{- with .Notice}}
 <p class="notice" role="status">{{.}} <a href="/engines">{{t "results.engine_status"}}</a></p>
@@ -28,7 +28,7 @@ the engines' own https addresses instead. */ -}}
 {{- else}}
 <p class="none">{{t "results.none" .Query}}</p>
 {{- end}}
-{{- template "pager" (nav .Query true .Pages .Chrome)}}
+{{- template "pager" (nav .Query true .Pages .Chrome .Repeat)}}
 </main>
 </body>
 </html>

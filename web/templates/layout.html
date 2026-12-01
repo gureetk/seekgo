@@ -49,17 +49,24 @@ images page, whose searches stay image searches. */}}
 {{- end}}
 
 {{/* The All and Images tabs. They take a navData. With the POST
-preference each tab is a small form, so the search text is in no URL. */}}
+preference each tab is a small form, so the search text is in no URL.
+Each tab carries on the parameters of .Repeat, which the server has
+checked: the language, safesearch and engines that the request gave. */}}
 {{define "tabs" -}}
 <nav class="tabs" aria-label="{{t "results.tabs_label"}}">
 {{- if .Post}}
-<form action="/search" method="post"><input type="hidden" name="q" value="{{.Query}}"><button type="submit"{{if not .Images}} aria-current="page"{{end}}>{{t "results.tab_all"}}</button></form>
-<form action="/search" method="post"><input type="hidden" name="q" value="{{.Query}}"><input type="hidden" name="categories" value="images"><button type="submit"{{if .Images}} aria-current="page"{{end}}>{{t "results.tab_images"}}</button></form>
+<form action="/search" method="post"><input type="hidden" name="q" value="{{.Query}}">{{template "repeat-fields" .}}<button type="submit"{{if not .Images}} aria-current="page"{{end}}>{{t "results.tab_all"}}</button></form>
+<form action="/search" method="post"><input type="hidden" name="q" value="{{.Query}}"><input type="hidden" name="categories" value="images">{{template "repeat-fields" .}}<button type="submit"{{if .Images}} aria-current="page"{{end}}>{{t "results.tab_images"}}</button></form>
 {{- else}}
-<a href="/search?q={{.Query}}"{{if not .Images}} aria-current="page"{{end}}>{{t "results.tab_all"}}</a>
-<a href="/search?q={{.Query}}&amp;categories=images"{{if .Images}} aria-current="page"{{end}}>{{t "results.tab_images"}}</a>
+<a href="/search?q={{.Query}}{{range .Repeat}}&amp;{{.Name}}={{.Value}}{{end}}"{{if not .Images}} aria-current="page"{{end}}>{{t "results.tab_all"}}</a>
+<a href="/search?q={{.Query}}&amp;categories=images{{range .Repeat}}&amp;{{.Name}}={{.Value}}{{end}}"{{if .Images}} aria-current="page"{{end}}>{{t "results.tab_images"}}</a>
 {{- end}}
 </nav>
+{{- end}}
+
+{{/* The hidden fields of .Repeat, for the small forms. */}}
+{{define "repeat-fields" -}}
+{{range .Repeat}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
 {{- end}}
 
 {{/* The page numbers. They take a navData. With the POST preference they
@@ -74,6 +81,9 @@ are the buttons of one form. */}}
 {{- if $n.Images}}
 <input type="hidden" name="categories" value="images">
 {{- end}}
+{{- range $n.Repeat}}
+<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{- end}}
 {{- if .Prev}}
 <button class="step" type="submit" name="pageno" value="{{.Prev}}">{{t "results.prev"}}</button>
 {{- end}}
@@ -86,13 +96,13 @@ are the buttons of one form. */}}
 </form>
 {{- else}}
 {{- if .Prev}}
-<a class="step" href="/search?q={{$n.Query}}{{if $n.Images}}&amp;categories=images{{end}}&amp;pageno={{.Prev}}" rel="prev">{{t "results.prev"}}</a>
+<a class="step" href="/search?q={{$n.Query}}{{if $n.Images}}&amp;categories=images{{end}}{{range $n.Repeat}}&amp;{{.Name}}={{.Value}}{{end}}&amp;pageno={{.Prev}}" rel="prev">{{t "results.prev"}}</a>
 {{- end}}
 {{- range .Numbers}}
-<a href="/search?q={{$n.Query}}{{if $n.Images}}&amp;categories=images{{end}}&amp;pageno={{.N}}"{{if .Current}} aria-current="page"{{end}}>{{.N}}</a>
+<a href="/search?q={{$n.Query}}{{if $n.Images}}&amp;categories=images{{end}}{{range $n.Repeat}}&amp;{{.Name}}={{.Value}}{{end}}&amp;pageno={{.N}}"{{if .Current}} aria-current="page"{{end}}>{{.N}}</a>
 {{- end}}
 {{- if .Next}}
-<a class="step" href="/search?q={{$n.Query}}{{if $n.Images}}&amp;categories=images{{end}}&amp;pageno={{.Next}}" rel="next">{{t "results.next"}}</a>
+<a class="step" href="/search?q={{$n.Query}}{{if $n.Images}}&amp;categories=images{{end}}{{range $n.Repeat}}&amp;{{.Name}}={{.Value}}{{end}}&amp;pageno={{.Next}}" rel="next">{{t "results.next"}}</a>
 {{- end}}
 {{- end}}
 </nav>

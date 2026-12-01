@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/gureetk/seekgo/internal/engine"
@@ -97,6 +98,30 @@ func (s *Server) parseEngines(v string) []string {
 		if asked[id] {
 			out = append(out, id)
 		}
+	}
+	return out
+}
+
+// navParams returns what the tab links and the page links repeat of a
+// search's parameters: language, safesearch and engines, each only when
+// the request gave it and the server took it. The value is the one the
+// server read, never the text of the request: a language as de or de-CH,
+// a safesearch of 0, 1 or 2, and the enabled engines that were named, in
+// search order. A request without them gives nil, and the links stay as
+// they were.
+func (s *Server) navParams(form url.Values) []navParam {
+	var out []navParam
+	if lang, region := parseLanguage(form.Get("language")); lang != "" {
+		if region != "" {
+			lang += "-" + region
+		}
+		out = append(out, navParam{"language", lang})
+	}
+	if safe := parseSafeSearch(form.Get("safesearch"), -1); safe >= 0 {
+		out = append(out, navParam{"safesearch", strconv.Itoa(safe)})
+	}
+	if only := s.parseEngines(form.Get("engines")); only != nil {
+		out = append(out, navParam{"engines", strings.Join(only, ",")})
 	}
 	return out
 }

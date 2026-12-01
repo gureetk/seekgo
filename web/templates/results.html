@@ -4,7 +4,7 @@
 <body class="serp">
 {{template "skip"}}
 {{template "bar" (bar .Query .Chrome)}}
-{{template "tabs" (nav .Query false .Pages .Chrome)}}
+{{template "tabs" (nav .Query false .Pages .Chrome .Repeat)}}
 <div class="wrap">
 <main id="main" class="list">
 {{- with .Notice}}
@@ -21,7 +21,7 @@
 {{- else}}
 <p class="none">{{t "results.none" .Query}}</p>
 {{- end}}
-{{- template "pager" (nav .Query false .Pages .Chrome)}}
+{{- template "pager" (nav .Query false .Pages .Chrome .Repeat)}}
 </main>
 {{- with .Infobox}}
 {{- $box := .}}
