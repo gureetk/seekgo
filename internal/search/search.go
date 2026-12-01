@@ -152,10 +152,8 @@ func (s *Searcher) report(ctx context.Context, q engine.Query, r *Results) {
 		if run.Outcome == engine.Skipped {
 			continue
 		}
+		// The error's text stays out of the report: see health.Report.
 		rep := health.Report{Engine: run.Engine, Outcome: run.Outcome, Took: run.Took}
-		if run.Err != nil {
-			rep.Error = RedactError(run.Err, q.Text)
-		}
 		if se := (*engine.StatusError)(nil); errors.As(run.Err, &se) {
 			rep.StatusCode = se.StatusCode
 		}

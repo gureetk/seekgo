@@ -27,7 +27,32 @@ func one(tr *Tracker, id string, o engine.Outcome) { oneStatus(tr, id, o, 0) }
 
 // oneStatus is one with the HTTP status of an HTTPError.
 func oneStatus(tr *Tracker, id string, o engine.Outcome, status int) {
-	tr.Record(1, []Report{{Engine: id, Outcome: o, StatusCode: status, Took: 100 * time.Millisecond, Error: "error: " + string(o)}})
+	tr.Record(1, []Report{{Engine: id, Outcome: o, StatusCode: status, Took: 100 * time.Millisecond}})
+}
+
+// server-1: of a failure the tracker keeps the outcome, the HTTP status
+// and the time, and a later failure replaces all three.
+func TestLastErrorIsOutcomeAndStatus(t *testing.T) {
+	tr, c := newTracker(t)
+	if st := tr.Status("e"); st.LastError != "" || st.LastStatusCode != 0 || !st.LastErrorAt.IsZero() {
+		t.Errorf("before any search: %+v", st)
+	}
+	oneStatus(tr, "e", engine.HTTPError, 503)
+	first := c.t
+	if st := tr.Status("e"); st.LastError != engine.HTTPError || st.LastStatusCode != 503 || !st.LastErrorAt.Equal(first) {
+		t.Errorf("after a 503: %+v", st)
+	}
+	// A success leaves the last error as it is.
+	c.t = c.t.Add(time.Minute)
+	one(tr, "e", engine.OK)
+	if st := tr.Status("e"); st.LastError != engine.HTTPError || st.LastStatusCode != 503 || !st.LastErrorAt.Equal(first) {
+		t.Errorf("after a success: %+v", st)
+	}
+	c.t = c.t.Add(time.Minute)
+	one(tr, "e", engine.Timeout)
+	if st := tr.Status("e"); st.LastError != engine.Timeout || st.LastStatusCode != 0 || !st.LastErrorAt.Equal(c.t) {
+		t.Errorf("after a timeout: %+v", st)
+	}
 }
 
 func TestTableRows(t *testing.T) {
@@ -68,7 +93,7 @@ func TestTableRows(t *testing.T) {
 			if st.State != Suspended || st.Reason != tc.outcome || !st.Until.Equal(until) {
 				t.Errorf("status %+v", st)
 			}
-			if st.LastError != "error: "+string(tc.outcome) || !st.LastErrorAt.Equal(c.t) {
+			if st.LastError != tc.outcome || !st.LastErrorAt.Equal(c.t) {
 				t.Errorf("last error %q at %v", st.LastError, st.LastErrorAt)
 			}
 
@@ -179,7 +204,7 @@ func TestLongerSuspensionWins(t *testing.T) {
 	if until, _ := tr.Suspended("e"); !until.Equal(c.t.Add(30 * time.Minute)) {
 		t.Errorf("a shorter suspension cut the longer one: until %v", until)
 	}
-	if st := tr.Status("e"); st.Reason != engine.Captcha || st.LastError != "error: rate limited" {
+	if st := tr.Status("e"); st.Reason != engine.Captcha || st.LastError != engine.RateLimited {
 		t.Errorf("%+v", st)
 	}
 }

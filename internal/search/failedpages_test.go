@@ -129,7 +129,7 @@ func TestSearcherSavesParseErrorPages(t *testing.T) {
 		t.Errorf("status %+v", st)
 	}
 	// A later failure with no page clears the name.
-	tr.Record(1, []health.Report{{Engine: "garbage", Outcome: engine.Timeout, Error: "timed out"}})
+	tr.Record(1, []health.Report{{Engine: "garbage", Outcome: engine.Timeout}})
 	if st := tr.Status("garbage"); st.SavedPage != "" {
 		t.Errorf("saved page %q beside a timeout", st.SavedPage)
 	}

@@ -123,14 +123,16 @@ func TestSearcherReportsTimeouts(t *testing.T) {
 	}
 }
 
-func TestSearcherRedactsTheLastError(t *testing.T) {
+// Of an error the searcher reports the outcome and the HTTP status, and
+// none of its text.
+func TestSearcherReportsOutcomeAndStatusOnly(t *testing.T) {
 	broken := enginetest.New(t, "broken", enginetest.Status(http.StatusServiceUnavailable))
 	tr := health.New(health.DefaultRules(), nil)
 	s := &Searcher{FanOut: fanOut(t, 2*time.Second), Health: tr}
 	s.Search(context.Background(), []engine.Engine{broken}, q)
 	st := tr.Status("broken")
-	if st.LastError == "" || strings.Contains(st.LastError, "rust") {
-		t.Errorf("last error %q", st.LastError)
+	if st.LastError != engine.HTTPError || st.LastStatusCode != http.StatusServiceUnavailable {
+		t.Errorf("last error %q, status %d", st.LastError, st.LastStatusCode)
 	}
 }
 
