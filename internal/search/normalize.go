@@ -16,16 +16,30 @@ import (
 //
 // ok is false for anything but an absolute http or https URL with a host.
 func DedupeKey(raw string) (key string, ok bool) {
+	page, query, ok := dedupeParts(raw)
+	return page + query, ok
+}
+
+// foldedKey is DedupeKey with the path in lower case. The query keeps its
+// case: watch?v=AbC and watch?v=aBc are two videos.
+func foldedKey(raw string) (key string, ok bool) {
+	page, query, ok := dedupeParts(raw)
+	return strings.ToLower(page) + query, ok
+}
+
+// dedupeParts is DedupeKey in two parts: the host and path, and the query
+// with its "?", or "".
+func dedupeParts(raw string) (page, query string, ok bool) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
 	if s := strings.ToLower(u.Scheme); s != "http" && s != "https" {
-		return "", false
+		return "", "", false
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if host == "" {
-		return "", false
+		return "", "", false
 	}
 	host = strings.TrimPrefix(host, "www.")
 	if strings.Contains(host, ":") {
@@ -37,11 +51,10 @@ func DedupeKey(raw string) (key string, ok bool) {
 	path := strings.TrimRight(u.Path, "/")
 	params, _ := filterParams(u.RawQuery, false)
 	slices.Sort(params)
-	key = host + path
 	if len(params) > 0 {
-		key += "?" + strings.Join(params, "&")
+		query = "?" + strings.Join(params, "&")
 	}
-	return key, true
+	return host + path, query, true
 }
 
 // StripTracking returns raw without its tracking parameters (utm_*,

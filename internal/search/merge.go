@@ -4,6 +4,7 @@ package search
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/gureetk/seekgo/internal/engine"
 )
@@ -55,6 +56,12 @@ type merged struct {
 // rk.Method. The dedupe, and the Hits and Score of each result, are the same
 // for every method; only the order differs.
 //
+// Two web results are also one page when their keys are equal with the
+// path compared without case, and their titles are equal without case and
+// with each run of white space as one space: Wikipedia's Hello,_world and
+// Hello,_World. The query keeps its case, and a result without a title is
+// matched on its key alone.
+//
 // Each engine counts once per result, at its best position. A result's
 // Score is the sum over the engines that returned it of the engine's weight
 // divided by its 1-based position. (SearXNG differs: it multiplies the
@@ -99,6 +106,7 @@ func Merge(runs []Run, rk Ranking) []engine.Result {
 	}
 
 	byKey := map[string]*merged{}
+	byTitle := map[titledKey]*merged{}
 	var all []*merged
 	for _, run := range runs {
 		w := rk.weight(run.Engine)
@@ -110,11 +118,21 @@ func Merge(runs []Run, rk Ranking) []engine.Result {
 			hit := engine.Hit{Engine: run.Engine, Position: i + 1}
 			share := w / float64(hit.Position)
 			m := byKey[key]
+			tk, titled := titledKeyOf(r)
+			if m == nil && titled {
+				if m = byTitle[tk]; m != nil {
+					byKey[key] = m
+				}
+			}
 			if m == nil {
 				m = &merged{first: len(all)}
 				byKey[key] = m
 				all = append(all, m)
-			} else if slices.ContainsFunc(m.res.Hits, func(h engine.Hit) bool { return h.Engine == run.Engine }) {
+			}
+			if titled && byTitle[tk] == nil {
+				byTitle[tk] = m
+			}
+			if slices.ContainsFunc(m.res.Hits, func(h engine.Hit) bool { return h.Engine == run.Engine }) {
 				continue // the engine counts once, at its best position
 			}
 			hits, score := m.res.Hits, m.res.Score
@@ -157,6 +175,24 @@ func resultKey(r engine.Result) (string, bool) {
 	}
 	key, ok := DedupeKey(r.ImageURL)
 	return "image " + key, ok
+}
+
+// titledKey is the second key of a web result: foldedKey of its URL and
+// its title in lower case, with each run of white space as one space.
+type titledKey struct{ page, title string }
+
+// titledKeyOf returns r's titledKey. ok is false for an image result and
+// for a result without a title.
+func titledKeyOf(r engine.Result) (k titledKey, ok bool) {
+	if r.ImageURL != "" {
+		return k, false
+	}
+	k.title = strings.ToLower(strings.Join(strings.Fields(r.Title), " "))
+	if k.title == "" {
+		return k, false
+	}
+	k.page, ok = foldedKey(r.URL)
+	return k, ok
 }
 
 // sortByScore orders results by Score, highest first, then by lead engine in
