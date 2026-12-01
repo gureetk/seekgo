@@ -12,9 +12,7 @@
 # Add a module here when govulncheck names it in the release job and the
 # fix cannot go into go.mod. Keep each at its newest version.
 
-# GO-2026-5026 (idna), reachable through azuretls-client's fhttp.
+# GO-2026-5026 (idna).
 golang.org/x/net@v0.63.0
 # GO-2026-5970.
 golang.org/x/text@v0.44.0
-# GO-2026-6865 (zstd), in the full client's body decoder.
-github.com/klauspost/compress@v1.20.5

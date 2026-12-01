@@ -41,8 +41,8 @@ save_failed_pages = false
 [outbound]
 # Requests per engine, with a burst of 5.
 rate = "20/m"
-# User-Agent of the plain client and the image proxy. Empty means the
-# built-in current Firefox on Linux.
+# User-Agent of the requests to the engines and of the image proxy. Empty
+# means the built-in current Firefox on Linux.
 user_agent = ""
 # http://, https://, socks5:// or socks5h:// proxy for every engine
 # request. Empty means a direct connection. The image proxy does not use

@@ -52,7 +52,6 @@ type nopClient struct{}
 func (nopClient) Do(context.Context, *Request) (*Response, error) {
 	return nil, errors.New("no network")
 }
-func (nopClient) Mode() string { return ModePlain }
 
 // idle waits until no handshake runs.
 func idle(t *testing.T, h *Handshake) {

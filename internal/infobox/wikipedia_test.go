@@ -44,8 +44,6 @@ type fakeWiki struct {
 	reqs []*netx.Request
 }
 
-func (f *fakeWiki) Mode() string { return netx.ModePlain }
-
 func (f *fakeWiki) Do(ctx context.Context, r *netx.Request) (*netx.Response, error) {
 	f.mu.Lock()
 	f.reqs = append(f.reqs, r)
@@ -858,7 +856,6 @@ type panicClient struct{}
 func (panicClient) Do(context.Context, *netx.Request) (*netx.Response, error) {
 	panic("boom: example lighthouse")
 }
-func (panicClient) Mode() string { return netx.ModePlain }
 
 func TestLookupSurvivesAPanic(t *testing.T) {
 	w, err := NewWikipediaClient(WikipediaOptions{Client: panicClient{}, Contact: "a@b.c"})

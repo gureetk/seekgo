@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -212,7 +213,6 @@ type fakeClient struct {
 	cookies []*http.Cookie
 }
 
-func (f fakeClient) Mode() string { return netx.ModePlain }
 func (f fakeClient) Do(_ context.Context, r *netx.Request) (*netx.Response, error) {
 	return &netx.Response{StatusCode: 200, Proto: "HTTP/2.0", URL: r.URL, Header: http.Header{"Content-Type": {"text/html"}},
 		SetCookies: f.cookies, Body: []byte(f.body)}, nil
@@ -224,8 +224,7 @@ func newTestConfig(t *testing.T) (*config, *clients, *bytes.Buffer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cl := &clients{made: map[mode]netx.Client{}, errs: map[mode]error{}}
-	return cfg, cl, &errOut
+	return cfg, &clients{}, &errOut
 }
 
 func TestCaptureWritesRawAndScrubbed(t *testing.T) {
@@ -233,7 +232,7 @@ func TestCaptureWritesRawAndScrubbed(t *testing.T) {
 	settings := func(market string) string {
 		return base64.StdEncoding.EncodeToString([]byte(`{"vertical":"web","market":"` + market + `"}`))
 	}
-	cl.made[plainMode] = fakeClient{
+	cl.client = fakeClient{
 		body: `<li class="b_algo">Your IP 81.2.69.160 <a href="/search?q=x&cvid=0123456789ABCDEF0123">x</a> MUIDVALUE0123456789</li>` +
 			`<img data-x="q8ZtR2vLm5XwB7nKp3YcH9sJd4FgT6aE1uQoW0iV"><div data-settings="` + settings("de-at") + `"></div>`,
 		cookies: []*http.Cookie{{Name: "MUID", Value: "MUIDVALUE0123456789"}},
@@ -294,7 +293,7 @@ func TestOpaqueReport(t *testing.T) {
 
 func TestCaptureFailsOnFetchError(t *testing.T) {
 	cfg, cl, errOut := newTestConfig(t)
-	cl.made[plainMode], cl.errs[plainMode] = nil, errors.New("no network")
+	cl.err = errors.New("no network")
 	if err := capture(context.Background(), cfg, cl); err == nil || !strings.Contains(err.Error(), "5 of 5 failed") {
 		t.Errorf("err = %v", err)
 	}
@@ -305,10 +304,9 @@ func TestCaptureFailsOnFetchError(t *testing.T) {
 
 func TestShortErr(t *testing.T) {
 	for in, want := range map[string]string{
-		`Get "https://www.bing.com/x": dial tcp: lookup www.bing.com: no such host`:    "error: DNS: no such host",
-		"netx/full: failed to dial: dial tcp 1.2.3.4:443: connect: connection refused": "error: connection refused",
-		"timeout: no recent network activity":                                          "error: timeout (no QUIC reply)",
-		"netx/full: something odd happened in the middle of it":                        "error: something odd happened in the...",
+		`Get "https://www.bing.com/x": dial tcp: lookup www.bing.com: no such host`: "error: DNS: no such host",
+		"dial tcp 1.2.3.4:443: connect: connection refused":                         "error: connection refused",
+		"something odd happened in the middle of it":                                "error: something odd happened in the...",
 	} {
 		if got := shortErr(errors.New(in)); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
@@ -330,8 +328,6 @@ type fakeMojeekSite struct {
 
 // fakeToken is the token the fake's verify call sets. It is made up.
 const fakeToken = "Tk9fake0token1abcdefXYZ"
-
-func (f *fakeMojeekSite) Mode() string { return netx.ModePlain }
 
 func (f *fakeMojeekSite) Do(_ context.Context, r *netx.Request) (*netx.Response, error) {
 	f.mu.Lock()
@@ -376,11 +372,7 @@ func newMojeekConfig(t *testing.T, args ...string) (*config, *clients, *bytes.Bu
 		t.Fatal(err)
 	}
 	f := &fakeMojeekSite{}
-	cl := &clients{made: map[mode]netx.Client{}, errs: map[mode]error{}}
-	for _, m := range modes {
-		cl.made[m] = f
-	}
-	return cfg, cl, &out, &errOut, f
+	return cfg, &clients{client: f}, &out, &errOut, f
 }
 
 // A capture runs Mojeek's handshake once with the server's solver, saves
@@ -457,8 +449,8 @@ func TestCaptureMojeekWithoutToken(t *testing.T) {
 	}
 }
 
-// The probe has a row for the verify call: a whole handshake in each mode,
-// with "token" when the verify call set one. It never shows the token.
+// The probe has a row for the verify call: a whole handshake, with
+// "token" when the verify call set one. It never shows the token.
 func TestProbeMojeekVerify(t *testing.T) {
 	cfg, cl, out, errOut, _ := newMojeekConfig(t, "-probe")
 	if err := probe(context.Background(), cfg, cl); err != nil {
@@ -470,7 +462,7 @@ func TestProbeMojeekVerify(t *testing.T) {
 			row = l
 		}
 	}
-	if !strings.Contains(row, "* 200 h1 27 B token") || strings.Count(row, "token") != 3 {
+	if !strings.Contains(row, "200 h1 27 B token") || strings.Count(row, "token") != 1 {
 		t.Errorf("verify row %q in:\n%s", row, out)
 	}
 	if strings.Contains(out.String()+errOut.String(), fakeToken) {
@@ -491,7 +483,6 @@ type fakeStartpage struct {
 	captcha bool
 }
 
-func (f fakeStartpage) Mode() string { return netx.ModePlain }
 func (f fakeStartpage) Do(_ context.Context, r *netx.Request) (*netx.Response, error) {
 	switch {
 	case r.Method == http.MethodGet && r.URL == startpage.Base+"/":
@@ -508,8 +499,8 @@ func (f fakeStartpage) Do(_ context.Context, r *netx.Request) (*netx.Response, e
 	return nil, errors.New("unexpected request")
 }
 
-// Startpage's probe row runs the engine's own handshake in each mode, then
-// the search, and judges it by its markers.
+// Startpage's probe row runs the engine's own handshake, then the search,
+// and judges it by its markers.
 func TestProbeStartpage(t *testing.T) {
 	read := func(name string) []byte {
 		b, err := os.ReadFile(filepath.Join("..", "..", "testdata", "startpage", name))
@@ -522,20 +513,16 @@ func TestProbeStartpage(t *testing.T) {
 		site fakeStartpage
 		want string
 	}{
-		{fakeStartpage{t: t, home: read("home.plain.html"), results: read("web_results.plain.html")}, "* 200 h2 239 KB results"},
-		{fakeStartpage{t: t, home: read("home.plain.html"), results: read("web_none.plain.html")}, "* 200 h2 158 KB no results"},
-		{fakeStartpage{t: t, home: read("home.plain.html"), captcha: true}, "* captcha: redirected to /sp/captcha"},
+		{fakeStartpage{t: t, home: read("home.plain.html"), results: read("web_results.plain.html")}, "200 h2 239 KB results"},
+		{fakeStartpage{t: t, home: read("home.plain.html"), results: read("web_none.plain.html")}, "200 h2 158 KB no results"},
+		{fakeStartpage{t: t, home: read("home.plain.html"), captcha: true}, "captcha: redirected to /sp/captcha"},
 	} {
 		var out bytes.Buffer
 		cfg, err := parseFlags([]string{"-engine", "startpage", "-delay", "0", "-no-ip-lookup", "-probe"}, &out, &bytes.Buffer{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		cl := &clients{made: map[mode]netx.Client{}, errs: map[mode]error{}}
-		for _, m := range modes {
-			cl.made[m] = c.site
-		}
-		if err := probe(context.Background(), cfg, cl); err != nil {
+		if err := probe(context.Background(), cfg, &clients{client: c.site}); err != nil {
 			t.Fatal(err)
 		}
 		var row string
@@ -546,6 +533,43 @@ func TestProbeStartpage(t *testing.T) {
 		}
 		if !strings.Contains(row, c.want) {
 			t.Errorf("row %q, want %q, in:\n%s", row, c.want, out.String())
+		}
+	}
+}
+
+// The probe prints one answer for each of its rows, from the one client:
+// a header with two columns, and no mark for a client mode.
+func TestProbeHasOneColumn(t *testing.T) {
+	var out bytes.Buffer
+	cfg, err := parseFlags([]string{"-engine", "bing,duckduckgo", "-delay", "0", "-no-ip-lookup", "-probe"}, &out, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := probe(context.Background(), cfg, &clients{client: fakeClient{body: `<li class="b_algo">`}}); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	var table []string
+	for i, l := range lines {
+		if strings.HasPrefix(l, "target") {
+			table = lines[i:]
+		}
+		if strings.HasPrefix(l, "*") || strings.Contains(l, "mode") {
+			t.Errorf("line %q names a client mode", l)
+		}
+	}
+	want := [][]string{
+		{"target", "answer"},
+		{"bing", "web", "200", "h2", "19", "B", "results"},
+		{"bing", "images", "200", "h2", "19", "B", "no", "marker"},
+		{"duckduckgo", "web", "200", "h2", "19", "B", "no", "marker"},
+	}
+	if len(table) != len(want) {
+		t.Fatalf("table %q, want %d lines, in:\n%s", table, len(want), out.String())
+	}
+	for i, l := range table {
+		if got := strings.Fields(l); !slices.Equal(got, want[i]) {
+			t.Errorf("line %d: %q, want %q", i, got, want[i])
 		}
 	}
 }

@@ -323,8 +323,6 @@ func (c fixtureClient) Do(context.Context, *netx.Request) (*netx.Response, error
 	return &netx.Response{StatusCode: 200, Body: c.body}, nil
 }
 
-func (fixtureClient) Mode() string { return netx.ModePlain }
-
 // The real engines on their saved pages, through the search core and the
 // page: Bing's 35 and Brave's 200 pictures, each through /img.
 func TestImagesPageFromFixtures(t *testing.T) {

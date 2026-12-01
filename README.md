@@ -301,11 +301,11 @@ The default listen address is loopback, which suits a reverse proxy on the
 same host. In a container, or for a bare binary opened from another
 machine, listen on `0.0.0.0:8087` or the host's LAN address.
 
-`[outbound]` also takes `user_agent` (the plain client's User-Agent, also
-sent by the image proxy; empty means a current Firefox on Linux), `proxy`
-(an `http://`, `https://`, `socks5://` or `socks5h://` URL; empty means a
-direct connection) and `force_ipv4` (`true` makes engine requests use IPv4
-only). Both are for the requests to the engines only. **The image proxy
+`[outbound]` also takes `user_agent` (the User-Agent of the requests to
+the engines, also sent by the image proxy; empty means a current Firefox
+on Linux), `proxy` (an `http://`, `https://`, `socks5://` or `socks5h://`
+URL; empty means a direct connection) and `force_ipv4` (`true` makes
+engine requests use IPv4 only). Both are for the requests to the engines only. **The image proxy
 fetches thumbnails directly**, from the engines' image hosts and
 Wikimedia's: not through `outbound.proxy`, and `force_ipv4` does not apply
 to them. A proxy set to hide this server's address from the engines does
@@ -667,7 +667,7 @@ sha256sum -c seekgo-linux-$ARCH.sha256 && chmod +x seekgo-linux-$ARCH
 ### Engine probe and fixtures
 
 `fetchfixtures` is published next to `seekgo` in the `dev` pre-release. It
-sends each engine's real requests with the client that engine uses.
+sends each engine's real requests with the same client as `seekgo`.
 
 ```sh
 ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
@@ -675,7 +675,7 @@ wget https://github.com/gureetk/seekgo/releases/download/dev/fetchfixtures-linux
      https://github.com/gureetk/seekgo/releases/download/dev/fetchfixtures-linux-$ARCH.sha256
 sha256sum -c fetchfixtures-linux-$ARCH.sha256 && chmod +x fetchfixtures-linux-$ARCH
 
-# One request per engine and category in every client mode, as a table.
+# One request per engine and category, and its answer, as a table.
 ./fetchfixtures-linux-$ARCH -probe
 
 # Save fixtures: raw/ keeps the responses and headers on this host,
@@ -689,15 +689,15 @@ the run if anything is left. For Mojeek, a capture runs the handshake
 once, with the server's solver, and sends Mojeek's three searches with its
 token, at least `-mojeek-delay` (30s) apart. The token is never printed and
 never written to scrubbed/. The probe's `mojeek verify` row runs a whole
-handshake in each client mode, and the `startpage web` row runs
-Startpage's own handshake before its search. Brave is captured for image
-search only, on the plain client. A capture writes only the pages of the
-tool's own targets. The other pages in `testdata` stay as committed: the
-block pages, the hand-made ones, Bing's Chrome-client page, Bing web's
-page asked with `first=11`, and Startpage's pages. `-engine brave,bing`
-limits the run, and `-help` lists the other flags. If an engine fails in every mode but works
-in a browser on the same IP, `scripts/ref_probe.py <engine>` sends the same
-request with curl_cffi (see its header for setup).
+handshake, and the `startpage web` row runs Startpage's own handshake
+before its search. Brave is captured for image search only. A capture
+writes only the pages of the tool's own targets. The other pages in
+`testdata` stay as committed: the block pages, the hand-made ones, Bing
+web's `web.full.html`, Bing web's page asked with `first=11`, and
+Startpage's pages. `-engine brave,bing` limits the run, and `-help` lists
+the other flags. If an engine fails here but works in a browser on the
+same IP, `scripts/ref_probe.py <engine>` sends the same request with
+curl_cffi, which imitates a browser (see its header for setup).
 
 ## Licence
 

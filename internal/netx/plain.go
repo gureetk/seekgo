@@ -14,7 +14,7 @@ import (
 	"github.com/gureetk/seekgo/internal/cacerts"
 )
 
-// Plain is the plain client mode: Go's own net/http.
+// Plain is the client: Go's own net/http.
 type Plain struct {
 	client *http.Client
 	ua     string
@@ -65,9 +65,6 @@ func NewPlain(opts Options) (*Plain, error) {
 		ua:     ua,
 	}, nil
 }
-
-// Mode returns ModePlain.
-func (p *Plain) Mode() string { return ModePlain }
 
 // callState carries one Do call's settings and findings through the
 // shared http.Client's redirect hook.

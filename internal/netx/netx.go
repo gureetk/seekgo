@@ -3,18 +3,10 @@
 // Package netx is Seekgo's outbound HTTP client. Engines build a Request,
 // a Client sends it and returns the whole body as a Response.
 //
-// There are two client modes, set per engine:
-//
-//   - plain (this package): Go's net/http. Every engine uses it.
-//   - full (package netx/full): a Chrome-like handshake through
-//     azuretls-client, with an HTTP/3 option. No engine uses it in this
-//     version: Brave web, which did, is left out, and fetchfixtures has it
-//     for probing. It lives in its own package so that only binaries that
-//     import it link azuretls-client.
-//
-// Both modes cap redirects at MaxRedirects and bodies at MaxBodySize, take
-// cookies as an explicit map per request, and support a proxy (HTTP or
-// SOCKS5) and forcing IPv4.
+// The client is Plain, over Go's net/http; every engine uses it. It caps
+// redirects at MaxRedirects and bodies at MaxBodySize, takes cookies as an
+// explicit map per request, and supports a proxy (HTTP or SOCKS5) and
+// forcing IPv4.
 package netx
 
 import (
@@ -25,13 +17,7 @@ import (
 	"strings"
 )
 
-// Client modes, as named in the config.
-const (
-	ModePlain = "plain"
-	ModeFull  = "full"
-)
-
-// Limits shared by both modes.
+// Limits of every request.
 const (
 	// MaxRedirects is the number of redirects a request may follow.
 	MaxRedirects = 5
@@ -40,7 +26,7 @@ const (
 	MaxBodySize = 2 << 20
 )
 
-// DefaultUserAgent is the plain mode's User-Agent: a current Firefox on
+// DefaultUserAgent is the client's User-Agent: a current Firefox on
 // Linux. Bump it at each release (SearXNG's useragents.json lists current
 // versions). Bing serves different markup to different user agents, so an
 // engine's fixtures and its live requests must use the same one.
@@ -57,10 +43,9 @@ var (
 type Request struct {
 	Method string
 	URL    string
-	// Header holds the engine's own headers. In the plain mode the client
-	// adds its User-Agent unless Header has one, and drops any
-	// Accept-Encoding so that Go asks for gzip and decodes it itself. In the
-	// full mode the imitated browser's profile supplies the rest.
+	// Header holds the engine's own headers. The client adds its
+	// User-Agent unless Header has one, and drops any Accept-Encoding so
+	// that Go asks for gzip and decodes it itself.
 	Header http.Header
 	// Cookies are sent as one Cookie header, sorted by name. The client
 	// keeps no cookie jar: every request carries exactly these.
@@ -74,8 +59,8 @@ type Request struct {
 // Response is a whole response, its body already read and decoded.
 type Response struct {
 	StatusCode int
-	// Proto is the protocol of the final response, such as HTTP/1.1,
-	// HTTP/2.0 or HTTP/3.0.
+	// Proto is the protocol of the final response, such as HTTP/1.1 or
+	// HTTP/2.0.
 	Proto string
 	// URL is the final URL, after any redirects.
 	URL    string
@@ -89,8 +74,6 @@ type Response struct {
 // Client sends a Request. Implementations are safe for concurrent use.
 type Client interface {
 	Do(ctx context.Context, req *Request) (*Response, error)
-	// Mode returns ModePlain or ModeFull.
-	Mode() string
 }
 
 // CookieHeader formats cookies as one Cookie header value, sorted by name

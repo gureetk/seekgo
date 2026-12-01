@@ -48,8 +48,6 @@ func newWikiClient(t *testing.T) *wikiClient {
 	return &wikiClient{opensearch: o, summary: s}
 }
 
-func (c *wikiClient) Mode() string { return netx.ModePlain }
-
 func (c *wikiClient) Do(ctx context.Context, r *netx.Request) (*netx.Response, error) {
 	c.mu.Lock()
 	c.reqs = append(c.reqs, r.URL)
