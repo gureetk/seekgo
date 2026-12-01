@@ -280,6 +280,37 @@ func TestPanicBecomes500(t *testing.T) {
 	checkSecurityHeaders(t, w)
 }
 
+// server-4: the write timeout covers the longest search: the wait for a
+// place, search.timeout and a margin. It used to be 30 s whatever
+// search.timeout said, and search.timeout may be a minute. With the
+// default, and with any search.timeout that 30 s covers, it is 30 s still.
+func TestWriteTimeoutCoversTheSearch(t *testing.T) {
+	for _, tc := range []struct{ search, want time.Duration }{
+		{4 * time.Second, 30 * time.Second}, // the default
+		{time.Millisecond, 30 * time.Second},
+		{23 * time.Second, 30 * time.Second},
+		{24 * time.Second, 31 * time.Second},
+		{45 * time.Second, 52 * time.Second},
+		{time.Minute, 67 * time.Second}, // the longest the config takes
+	} {
+		s := newTestServer(t, func(c *config.Config) { c.Search.Timeout = config.Duration(tc.search) })
+		srv := s.httpServer()
+		if srv.WriteTimeout != tc.want {
+			t.Errorf("search.timeout %v: write timeout %v, want %v", tc.search, srv.WriteTimeout, tc.want)
+		}
+		if srv.WriteTimeout < slotWait+tc.search+writeMargin {
+			t.Errorf("search.timeout %v: the write timeout %v does not cover the search", tc.search, srv.WriteTimeout)
+		}
+		// The other limits stay as they were.
+		if srv.ReadHeaderTimeout != 5*time.Second || srv.ReadTimeout != 15*time.Second || srv.IdleTimeout != 120*time.Second || srv.MaxHeaderBytes != 64<<10 || srv.Handler == nil {
+			t.Errorf("search.timeout %v: the server's other limits changed: %+v", tc.search, srv)
+		}
+	}
+	if d := config.Defaults().Search.Timeout.Std(); writeTimeout(config.Defaults()) != 30*time.Second || d != 4*time.Second {
+		t.Errorf("the default search.timeout is %v and its write timeout %v", d, writeTimeout(config.Defaults()))
+	}
+}
+
 func TestServeShutsDownGracefully(t *testing.T) {
 	s := newTestServer(t, nil)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

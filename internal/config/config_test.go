@@ -3,6 +3,7 @@
 package config
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -243,6 +244,34 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %q:\n%v", want, err)
+		}
+	}
+}
+
+// config-1: a weight that is not a finite number is refused. nan and inf
+// are numbers a TOML file can hold, and neither is below 0, so both used
+// to pass and spoil the ranking.
+func TestValidateRefusesAWeightThatIsNotFinite(t *testing.T) {
+	for _, w := range []string{"nan", "+nan", "inf", "+inf", "-inf", "-nan"} {
+		p := writeFile(t, t.TempDir(), "c.toml", "[engines.mojeek]\nweight = "+w+"\n")
+		_, _, err := Load(p, noEnv)
+		if err == nil || !strings.Contains(err.Error(), "engines.mojeek.weight") {
+			t.Errorf("weight = %s: err = %v, want an engines.mojeek.weight error", w, err)
+		}
+	}
+	for _, w := range []float64{math.NaN(), math.Inf(1)} {
+		c := Defaults()
+		c.Engines["bing"] = EngineConfig{Enabled: true, Weight: w}
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "engines.bing.weight") || !strings.Contains(err.Error(), "finite") {
+			t.Errorf("weight %v: err = %v", w, err)
+		}
+	}
+	// Every finite weight from 0 up still passes.
+	for _, w := range []float64{0, 1e-300, 0.5, 1, 1e300, math.MaxFloat64} {
+		c := Defaults()
+		c.Engines["bing"] = EngineConfig{Enabled: true, Weight: w}
+		if err := c.Validate(); err != nil {
+			t.Errorf("weight %v: %v", w, err)
 		}
 	}
 }

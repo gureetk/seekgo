@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -614,8 +615,13 @@ func (c *Config) Validate() error {
 		if e.Client != "" && !validClient(e.Client) {
 			add("engines.%s.client %q: want plain or full", name, e.Client)
 		}
-		if e.Weight < 0 {
+		// A file can say nan or inf: neither is below 0, and either
+		// would spoil every score the engine's results get.
+		switch {
+		case e.Weight < 0:
 			add("engines.%s.weight %v: must not be negative", name, e.Weight)
+		case math.IsNaN(e.Weight) || math.IsInf(e.Weight, 0):
+			add("engines.%s.weight %v: must be a finite number", name, e.Weight)
 		}
 	}
 	return errors.Join(errs...)
