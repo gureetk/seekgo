@@ -19,3 +19,23 @@ func TestAcceptLanguage(t *testing.T) {
 		t.Errorf("query: %q", got)
 	}
 }
+
+// Clean gives a text as one line: every run of white space is one space,
+// the non-breaking space, the tab and the line break included, and none is
+// left at either end.
+func TestClean(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                 "",
+		"  ":                               "",
+		"one":                              "one",
+		"  two   words ":                   "two words",
+		"a\u00a0b":                         "a b",
+		"\u00a0 a \t\n b\r\n\u00a0c\u2003": "a b c",
+		"line\nbreak":                      "line break",
+		"no-break\u2011hyphen stays":       "no-break\u2011hyphen stays",
+	} {
+		if got := Clean(in); got != want {
+			t.Errorf("Clean(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

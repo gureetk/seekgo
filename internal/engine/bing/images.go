@@ -11,6 +11,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 
 	"github.com/gureetk/seekgo/internal/engine"
+	"github.com/gureetk/seekgo/internal/engine/internal/browser"
 )
 
 // imageMeta is the JSON in an a.iusc element's m attribute. Bing puts
@@ -72,10 +73,10 @@ func ParseImages(body []byte) ([]engine.Result, error) {
 			ThumbnailURL: thumb,
 			Title:        imageTitle(li, meta),
 		}
-		if d := clean(meta.Desc); d != r.Title {
+		if d := browser.Clean(meta.Desc); d != r.Title {
 			r.Snippet = d
 		}
-		size := clean(li.Find("div.imgpt > div > span").First().Text())
+		size := browser.Clean(li.Find("div.imgpt > div > span").First().Text())
 		size, _, _ = strings.Cut(size, "·")
 		r.Width, r.Height = parseSize(size)
 		out = append(out, r)
@@ -90,13 +91,13 @@ func ParseImages(body []byte) ([]engine.Result, error) {
 // title attribute, else the title in the m attribute.
 func imageTitle(li *goquery.Selection, meta imageMeta) string {
 	link := li.Find("div.infnmpt a").First()
-	if t := clean(link.Text()); t != "" {
+	if t := browser.Clean(link.Text()); t != "" {
 		return t
 	}
-	if t := clean(link.AttrOr("title", "")); t != "" {
+	if t := browser.Clean(link.AttrOr("title", "")); t != "" {
 		return t
 	}
-	return clean(meta.Title)
+	return browser.Clean(meta.Title)
 }
 
 // parseSize reads "4535×3004" (or with an x) as a width and a height. It

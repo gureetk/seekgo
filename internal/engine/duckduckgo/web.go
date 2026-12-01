@@ -9,6 +9,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 
 	"github.com/gureetk/seekgo/internal/engine"
+	"github.com/gureetk/seekgo/internal/engine/internal/browser"
 )
 
 // ParseWeb reads a DuckDuckGo HTML results page. The results are the
@@ -65,8 +66,8 @@ func ParseWeb(body []byte) ([]engine.Result, error) {
 		}
 		out = append(out, engine.Result{
 			URL:     target,
-			Title:   clean(link.Text()),
-			Snippet: clean(div.Find(`a[class*="result__snippet"]`).First().Text()),
+			Title:   browser.Clean(link.Text()),
+			Snippet: browser.Clean(div.Find(`a[class*="result__snippet"]`).First().Text()),
 		})
 	})
 	switch {
@@ -108,10 +109,4 @@ func UnwrapLink(href string) string {
 		return ""
 	}
 	return strings.TrimSpace(u.Query().Get("uddg"))
-}
-
-// clean collapses runs of white space, non-breaking spaces included, into
-// single spaces.
-func clean(s string) string {
-	return strings.Join(strings.Fields(s), " ")
 }

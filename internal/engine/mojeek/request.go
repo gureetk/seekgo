@@ -21,9 +21,6 @@ import (
 // Name is the engine's config name.
 const Name = "mojeek"
 
-// Mode is the client mode Mojeek uses.
-const Mode = netx.ModePlain
-
 // MaxPages is the last page asked for.
 const MaxPages = 10
 

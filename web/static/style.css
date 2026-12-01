@@ -497,7 +497,7 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
 .prefs-page input[type=radio] { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); }
 .prefs-page input[type=checkbox] { margin: 0; width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
 .prefs-page .check { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; font-size: 14px; line-height: 1.5; }
-.prefs-page .check strong, .prefs-page .label { font-weight: 700; color: var(--strong); }
+.prefs-page .check strong { font-weight: 700; color: var(--strong); }
 .prefs-page .note { display: block; font-size: 13px; color: var(--muted); }
 .prefs-page .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
 .prefs-page .save {

@@ -10,6 +10,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 
 	"github.com/gureetk/seekgo/internal/engine"
+	"github.com/gureetk/seekgo/internal/engine/internal/browser"
 	"github.com/gureetk/seekgo/internal/netx"
 )
 
@@ -60,8 +61,8 @@ func ParseWeb(body []byte) ([]engine.Result, error) {
 		}
 		out = append(out, engine.Result{
 			URL:     u.String(),
-			Title:   clean(li.Find("h2 a").First().Text()),
-			Snippet: clean(li.Find("p.s").First().Text()),
+			Title:   browser.Clean(li.Find("h2 a").First().Text()),
+			Snippet: browser.Clean(li.Find("p.s").First().Text()),
 		})
 	})
 	switch {
@@ -77,10 +78,4 @@ func ParseWeb(body []byte) ([]engine.Result, error) {
 func isBlockPage(doc *goquery.Document) bool {
 	return strings.Contains(doc.Find("title").Text(), "403") ||
 		strings.Contains(doc.Find("h2").Text(), "sending automated queries")
-}
-
-// clean collapses runs of white space, non-breaking spaces included, into
-// single spaces.
-func clean(s string) string {
-	return strings.Join(strings.Fields(s), " ")
 }

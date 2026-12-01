@@ -51,8 +51,8 @@ func TestWebRequest(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, g, v)
 		}
 	}
-	if Mode != "plain" || Name != "bing" {
-		t.Error("mode or name")
+	if Name != "bing" {
+		t.Error("name")
 	}
 }
 

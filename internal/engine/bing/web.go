@@ -10,6 +10,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 
 	"github.com/gureetk/seekgo/internal/engine"
+	"github.com/gureetk/seekgo/internal/engine/internal/browser"
 )
 
 // ckPrefix starts a Bing redirect link, whose u parameter holds the
@@ -54,8 +55,8 @@ func ParseWeb(body []byte) ([]engine.Result, error) {
 		})
 		out = append(out, engine.Result{
 			URL:     target,
-			Title:   clean(link.Text()),
-			Snippet: clean(strings.Join(parts, " ")),
+			Title:   browser.Clean(link.Text()),
+			Snippet: browser.Clean(strings.Join(parts, " ")),
 		})
 	})
 	if len(out) > 0 {
@@ -94,10 +95,4 @@ func UnwrapLink(href string) string {
 		return ""
 	}
 	return string(dec)
-}
-
-// clean collapses runs of white space, non-breaking spaces included, into
-// single spaces.
-func clean(s string) string {
-	return strings.Join(strings.Fields(s), " ")
 }
