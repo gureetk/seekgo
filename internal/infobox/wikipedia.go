@@ -46,8 +46,10 @@ const (
 	maxTopicWordLen = 30 // characters, so that a token or a hash is not a topic
 )
 
-// thumbnailHost is the only host a thumbnail may come from.
-const thumbnailHost = "upload.wikimedia.org"
+// thumbnailHosts are the only hosts a thumbnail may come from:
+// Wikimedia's image host, and the host that Wikipedia's page summaries
+// now name their thumbnails on.
+var thumbnailHosts = map[string]bool{"upload.wikimedia.org": true, "thumb.wikimedia.org": true}
 
 // ErrWikipediaSuspended means a request failed a moment ago and Wikipedia
 // is not asked again yet.
@@ -388,7 +390,7 @@ func (w *WikipediaClient) summary(ctx context.Context, title string) (*Box, erro
 		Source:  "wikipedia",
 	}
 	if s.Thumbnail != nil {
-		box.Image = thumbnailURL(s.Thumbnail.Source)
+		box.Image, box.RefusedImageHost = thumbnailURL(s.Thumbnail.Source)
 	}
 	return box, nil
 }
@@ -402,14 +404,19 @@ func (w *WikipediaClient) articleURL(page, title string) string {
 	return "https://" + w.host + "/wiki/" + url.PathEscape(strings.ReplaceAll(title, " ", "_"))
 }
 
-// thumbnailURL returns src if it is an https address on Wikimedia's image
-// host, else "". The server passes it to the image proxy.
-func thumbnailURL(src string) string {
+// thumbnailURL returns src, query included, if it is an https address on
+// one of thumbnailHosts, with no port and no user part. The server passes
+// it to the image proxy. Otherwise it returns "" and the host of src, or
+// "" for an address without one, for the server's log.
+func thumbnailURL(src string) (image, refusedHost string) {
 	u, err := url.Parse(strings.TrimSpace(src))
-	if err != nil || len(src) > maxImageLen || u.Scheme != "https" || u.Host != thumbnailHost || u.User != nil {
-		return ""
+	if err != nil {
+		return "", ""
 	}
-	return u.String()
+	if len(src) > maxImageLen || u.Scheme != "https" || !thumbnailHosts[u.Host] || u.User != nil {
+		return "", u.Host
+	}
+	return u.String(), ""
 }
 
 // get sends one GET request and returns the whole body and the status.
