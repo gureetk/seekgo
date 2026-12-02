@@ -310,6 +310,7 @@ EOF_INITD
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # /etc/logrotate.d/seekgo
 /var/log/seekgo/*.log {
+	su seekgo seekgo
 	weekly
 	rotate 4
 	compress
