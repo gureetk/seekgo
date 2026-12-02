@@ -577,3 +577,183 @@ func TestProxySharesConcurrentFetch(t *testing.T) {
 		t.Fatal("upstream fetch was not cancelled after last waiter left")
 	}
 }
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestProxyFetchPanic(t *testing.T) {
+	const panicType = "image/x-test-panic"
+	imageTypes[panicType] = func([]byte) bool { panic("boom in image check") }
+	t.Cleanup(func() { delete(imageTypes, panicType) })
+
+	n := newTestNet(t)
+	var sharedHits atomic.Int32
+	sharedStarted := make(chan struct{}, 4)
+	sharedRelease := make(chan struct{})
+	n.serve("panic.example", "151.101.1.69", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/secret-thumb-path/item.img":
+			w.Header().Set("Content-Type", panicType)
+			w.Write([]byte("trigger"))
+		case "/shared-panic-path/item.img":
+			sharedHits.Add(1)
+			sharedStarted <- struct{}{}
+			<-sharedRelease
+			w.Header().Set("Content-Type", panicType)
+			w.Write([]byte("trigger"))
+		case "/good.png":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(pngBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+
+	var logs syncBuffer
+	p, err := newProxy(Options{
+		Secret:   "panic test secret",
+		CacheDir: t.TempDir(),
+		Log:      newTestLogger(&logs),
+	}, fetcherOptions{resolver: n.res, dial: n.dial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.fetch.transport.CloseIdleConnections)
+
+	srv := httptest.NewServer(p)
+	defer srv.Close()
+
+	// 1. A single request whose fetch panics gets 502 and leaves the server up.
+	const panicTarget = "http://panic.example/secret-thumb-path/item.img?token=secret-query-value"
+	signedPanic, err := p.Sign(panicTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := srv.Client().Get(srv.URL + signedPanic)
+	if err != nil {
+		t.Fatalf("GET panicking target: %v", err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("panicking target status = %d, want 502", resp.StatusCode)
+	}
+	if _, ok := p.cache.Get(panicTarget); ok {
+		t.Error("panicked fetch was cached")
+	}
+	p.mu.Lock()
+	left := len(p.flights)
+	p.mu.Unlock()
+	if left != 0 {
+		t.Errorf("p.flights has %d entries after panic, want 0", left)
+	}
+
+	// 2. A following request for an ordinary picture still gets 200.
+	const goodTarget = "http://panic.example/good.png"
+	signedGood, err := p.Sign(goodTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err = srv.Client().Get(srv.URL + signedGood)
+	if err != nil {
+		t.Fatalf("GET good target after panic: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !bytes.Equal(body, pngBytes) {
+		t.Fatalf("good target after panic: status=%d len=%d, want 200 %d", resp.StatusCode, len(body), len(pngBytes))
+	}
+
+	// 3. Several waiters on one panicking target share the flight and each gets 502.
+	const sharedTarget = "http://panic.example/shared-panic-path/item.img?token=shared-secret-query"
+	signedShared, err := p.Sign(sharedTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const waiters = 4
+	codes := make([]int, waiters)
+	errs := make([]error, waiters)
+	var wg sync.WaitGroup
+	for i := 0; i < waiters; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			r, err := srv.Client().Get(srv.URL + signedShared)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			io.Copy(io.Discard, r.Body)
+			r.Body.Close()
+			codes[i] = r.StatusCode
+		}(i)
+	}
+	<-sharedStarted
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		p.mu.Lock()
+		fl := p.flights[sharedTarget]
+		nWait := 0
+		if fl != nil {
+			nWait = fl.waiters
+		}
+		p.mu.Unlock()
+		if nWait == waiters {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(sharedRelease)
+	wg.Wait()
+
+	if got := sharedHits.Load(); got != 1 {
+		t.Errorf("shared panicking upstream hits = %d, want 1", got)
+	}
+	for i := range codes {
+		if errs[i] != nil {
+			t.Errorf("waiter %d error: %v", i, errs[i])
+		} else if codes[i] != http.StatusBadGateway {
+			t.Errorf("waiter %d status = %d, want 502", i, codes[i])
+		}
+	}
+	if _, ok := p.cache.Get(sharedTarget); ok {
+		t.Error("shared panicked fetch was cached")
+	}
+	p.mu.Lock()
+	left = len(p.flights)
+	p.mu.Unlock()
+	if left != 0 {
+		t.Errorf("p.flights has %d entries after shared panic, want 0", left)
+	}
+
+	// 4. Logs record one ERROR line per panicking flight with host, panic and
+	// stack, debug reason=panic, and never the path or query.
+	out := logs.String()
+	if n := strings.Count(out, "level=ERROR"); n != 2 {
+		t.Errorf("got %d ERROR log lines for 2 panicking flights, want 2:\n%s", n, out)
+	}
+	for _, want := range []string{"host=panic.example", "boom in image check", "stack=", "reason=panic"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("logs missing %q:\n%s", want, out)
+		}
+	}
+	for _, forbid := range []string{"secret-thumb-path", "secret-query-value", "shared-panic-path", "shared-secret-query"} {
+		if strings.Contains(out, forbid) {
+			t.Errorf("logs leaked %q:\n%s", forbid, out)
+		}
+	}
+}

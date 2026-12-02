@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"strconv"
 	"sync"
 
@@ -124,6 +125,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fl.putOnce.Do(func() { p.cache.Put(target, img) })
 }
 
+// errFetchPanic is set on a flight whose fetch goroutine panicked.
+var errFetchPanic = errors.New("imgproxy: fetch panic")
+
 // fetchShared coalesces concurrent fetches of the same uncached target.
 // The fetch runs on its own context while at least one caller is waiting;
 // a caller whose request ends stops waiting at once, and only when the
@@ -140,6 +144,11 @@ func (p *Proxy) fetchShared(ctx context.Context, target string) (*Image, *imgFli
 		p.flights[target] = fl
 		go func() {
 			defer func() {
+				if v := recover(); v != nil {
+					fl.img = nil
+					fl.err = errFetchPanic
+					p.log.Error("image fetch panic", "host", hostOf(target), "panic", v, "stack", string(debug.Stack()))
+				}
 				cancel()
 				p.mu.Lock()
 				if p.flights[target] == fl {

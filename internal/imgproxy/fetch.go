@@ -309,6 +309,8 @@ func reason(err error) string {
 		return "busy"
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ue) && ue.Timeout():
 		return "timeout"
+	case errors.Is(err, errFetchPanic):
+		return "panic"
 	case errors.Is(err, context.Canceled):
 		return "canceled"
 	}
