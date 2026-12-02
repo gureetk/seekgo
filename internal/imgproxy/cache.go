@@ -5,6 +5,7 @@ package imgproxy
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -174,8 +175,21 @@ func cacheKey(target string) string {
 
 func (c *Cache) path(key string) string { return filepath.Join(c.dir, key[:2], key) }
 
-// Get returns the cached image for target, if there is a fresh one.
-func (c *Cache) Get(target string) (*Image, bool) {
+// cachedFile is an open cache file whose type line, first bytes and size
+// have been validated. Callers must Close it.
+type cachedFile struct {
+	contentType string
+	size        int64
+	file        *os.File
+	key         string
+	gen         uint64
+}
+
+func (cf *cachedFile) Close() error { return cf.file.Close() }
+
+// openCached opens and validates the cached file for target, if there is a
+// fresh valid one. The file is positioned at the start of the image body.
+func (c *Cache) openCached(target string) (*cachedFile, bool) {
 	if c == nil {
 		return nil, false
 	}
@@ -191,9 +205,9 @@ func (c *Cache) Get(target string) (*Image, bool) {
 		return nil, false
 	}
 
-	// The read runs outside the lock. A rename is atomic, so it gets
+	// Open and validate outside the lock. A rename is atomic, so this sees
 	// either the file it looked up or a newer one, never half of one.
-	data, err := os.ReadFile(c.path(key))
+	f, err := os.Open(c.path(key))
 	if err != nil {
 		c.dropIfSame(key, e.gen)
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -201,12 +215,29 @@ func (c *Cache) Get(target string) (*Image, bool) {
 		}
 		return nil, false
 	}
-	img, err := decodeEntry(data)
+	cf, err := validateEntry(f)
 	if err != nil {
+		f.Close()
 		c.dropIfSame(key, e.gen)
 		return nil, false
 	}
-	return img, true
+	cf.key, cf.gen = key, e.gen
+	return cf, true
+}
+
+// Get returns the cached image for target, if there is a fresh one.
+func (c *Cache) Get(target string) (*Image, bool) {
+	cf, ok := c.openCached(target)
+	if !ok {
+		return nil, false
+	}
+	defer cf.Close()
+	body := make([]byte, cf.size)
+	if _, err := io.ReadFull(cf.file, body); err != nil {
+		c.dropIfSame(cf.key, cf.gen)
+		return nil, false
+	}
+	return &Image{ContentType: cf.contentType, Body: body}, true
 }
 
 // dropIfSame drops the entry for key, and removes its file, if it is
@@ -369,17 +400,64 @@ func (c *Cache) Size() (n int, total int64) {
 // then the image.
 func entrySize(img *Image) int64 { return int64(len(img.ContentType)) + 1 + int64(len(img.Body)) }
 
-// decodeEntry reads a cache file back, with the same type and first-byte
-// checks as a fetch, so a damaged or planted file is never served.
-func decodeEntry(data []byte) (*Image, error) {
-	i := bytes.IndexByte(data, '\n')
-	if i <= 0 || i > 64 {
+const (
+	maxTypeLine = 64
+	sniffBytes  = 256
+)
+
+// validateEntry reads the type line and first bytes of an open cache file,
+// checks them with the same rules as a fetch and takes the body length from
+// the file's size, so a damaged or planted file is never served and a valid
+// file can be streamed without loading its body into memory.
+func validateEntry(f *os.File) (*cachedFile, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("imgproxy: cache entry is not a regular file")
+	}
+	var buf [maxTypeLine + 1 + sniffBytes]byte
+	n, err := io.ReadFull(f, buf[:])
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, err
+	}
+	i := bytes.IndexByte(buf[:n], '\n')
+	if i <= 0 || i > maxTypeLine {
 		return nil, errors.New("imgproxy: cache entry has no type line")
 	}
-	ct, body := string(data[:i]), data[i+1:]
+	ct := string(buf[:i])
 	check, ok := imageTypes[ct]
-	if !ok || !check(body) || len(body) > MaxBodyBytes {
+	if !ok {
 		return nil, fmt.Errorf("imgproxy: cache entry is not a valid %q image", ct)
 	}
-	return &Image{ContentType: ct, Body: body}, nil
+	bodyOffset := int64(i + 1)
+	bodySize := info.Size() - bodyOffset
+	if bodySize < 0 || bodySize > MaxBodyBytes {
+		return nil, fmt.Errorf("imgproxy: cache entry is not a valid %q image", ct)
+	}
+	head := buf[i+1 : n]
+	if int64(len(head)) > bodySize {
+		head = head[:bodySize]
+	}
+	// isAVIF scans the whole ftyp box when its declared size fits in the
+	// body; extend head only when an AVIF ftyp box runs past sniffBytes.
+	if ct == "image/avif" && len(head) >= 16 && string(head[4:8]) == "ftyp" {
+		boxSize := int64(binary.BigEndian.Uint32(head[0:4]))
+		if boxSize > int64(len(head)) && boxSize <= bodySize {
+			full := make([]byte, boxSize)
+			copy(full, head)
+			if _, err := io.ReadFull(f, full[len(head):]); err != nil {
+				return nil, err
+			}
+			head = full
+		}
+	}
+	if !check(head) {
+		return nil, fmt.Errorf("imgproxy: cache entry is not a valid %q image", ct)
+	}
+	if _, err := f.Seek(bodyOffset, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return &cachedFile{contentType: ct, size: bodySize, file: f}, nil
 }
