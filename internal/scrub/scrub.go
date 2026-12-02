@@ -134,12 +134,15 @@ func isSecret(v string) bool { return v != "" && Mask(v) != v }
 // AddCookieValues records values that servers set in Set-Cookie headers
 // during the run. Each is replaced in every body: the whole value when it
 // has minCookieWhole or more characters, and each part with minCookiePart
-// or more. URL-decoded forms are covered too.
+// or more. URL-decoded and URL-encoded forms are covered too.
 func (s *Scrubber) AddCookieValues(values ...string) {
 	for _, v := range values {
 		forms := []string{v}
 		if d, err := url.QueryUnescape(v); err == nil && d != v {
 			forms = append(forms, d)
+		}
+		if e := url.QueryEscape(v); isSecret(v) && e != v {
+			forms = append(forms, e)
 		}
 		for _, f := range forms {
 			if utf8.RuneCountInString(f) >= minCookieWhole && isSecret(f) {
@@ -177,6 +180,7 @@ func (s *Scrubber) learnText(body string, inBlock bool) {
 	long := func(v span) { addToken(v.text(body), minTokenGlobal) }
 	eachField(body, isTokenName, func(_ string, v span) { long(v) })
 	eachDottedToken(body, long)
+	eachEventToken(body, long)
 	eachElementToken(body, long)
 	eachURLParam(body, func(name string, v span) {
 		if isURLTokenName(name) {
@@ -259,6 +263,7 @@ func (s *Scrubber) scrubText(body string, local []string, inBlock bool) string {
 		}
 		eachField(body, isTokenName, func(_ string, v span) { long(v) })
 		eachDottedToken(body, long)
+		eachEventToken(body, long)
 		eachElementToken(body, long)
 		eachURLParam(body, func(name string, v span) {
 			if isURLTokenName(name) {
@@ -275,6 +280,7 @@ func (s *Scrubber) scrubText(body string, local []string, inBlock bool) string {
 	})
 	body = replaceFixes(body, func(fn func(fix)) {
 		eachPlaceFix(body, fn)
+		eachClockFix(body, fn)
 		eachAltchaFix(body, fn)
 		eachStartpageFix(body, fn)
 		if inBlock {

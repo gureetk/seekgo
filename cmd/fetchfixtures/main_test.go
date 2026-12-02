@@ -9,11 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -616,5 +619,41 @@ func TestProbeHasOneColumn(t *testing.T) {
 		if got := strings.Fields(l); !slices.Equal(got, want[i]) {
 			t.Errorf("line %d: %q, want %q", i, got, want[i])
 		}
+	}
+}
+
+func TestLookupHostIPv4(t *testing.T) {
+	var v4Hits, v6Hits atomic.Int32
+	v4 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		v4Hits.Add(1)
+		fmt.Fprint(w, "203.0.113.10\n")
+	}))
+	defer v4.Close()
+	v6 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		v6Hits.Add(1)
+		fmt.Fprint(w, "2001:db8::10\n")
+	}))
+	defer v6.Close()
+
+	var errOut bytes.Buffer
+	cfg := &config{ipv4: true, stderr: &errOut, lookupURL: [2]string{v4.URL, v6.URL}}
+	got := lookupHost(context.Background(), cfg, &clients{opts: netx.Options{ForceIPv4: true}})
+	if v4Hits.Load() != 1 || v6Hits.Load() != 0 {
+		t.Errorf("-ipv4: hits v4=%d v6=%d, want 1 and 0", v4Hits.Load(), v6Hits.Load())
+	}
+	wantV4 := []netip.Addr{netip.MustParseAddr("203.0.113.10")}
+	if !slices.Equal(got, wantV4) {
+		t.Errorf("-ipv4: got %v, want %v", got, wantV4)
+	}
+
+	// Without -ipv4, both services are queried.
+	cfg.ipv4 = false
+	got = lookupHost(context.Background(), cfg, &clients{})
+	if v4Hits.Load() != 2 || v6Hits.Load() != 1 {
+		t.Errorf("dual-stack: hits v4=%d v6=%d, want 2 and 1", v4Hits.Load(), v6Hits.Load())
+	}
+	wantBoth := []netip.Addr{netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("2001:db8::10")}
+	if !slices.Equal(got, wantBoth) {
+		t.Errorf("dual-stack: got %v, want %v", got, wantBoth)
 	}
 }

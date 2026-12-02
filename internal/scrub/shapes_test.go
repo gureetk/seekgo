@@ -233,6 +233,55 @@ func TestBingDottedAndDataTokensLeaveOthers(t *testing.T) {
 	}
 }
 
+func TestBingEventToken(t *testing.T) {
+	const (
+		rguid  = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+		convID = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+		sid    = "AbCdEf0123456789"
+	)
+	page := `<script>sj_evt.fire("Predicted.RGuid", "` + rguid + `", false);` +
+		`bus.emit('App.Scope.convId','` + convID + `',true);` +
+		`x="sj_evt.fire(\"A.sid\", \"` + sid + `\")";</script>`
+	other := `<p>again: ` + rguid + ` and ` + convID + ` and ` + sid + `</p>`
+	out := run(t, Options{}, nil, Page{Name: "a", Body: []byte(page)}, Page{Name: "b", Body: []byte(other)})
+	for i, o := range out {
+		for _, v := range []string{rguid, convID, sid} {
+			if strings.Contains(o, v) {
+				t.Errorf("page %d still holds %s:\n%s", i, v, o)
+			}
+		}
+	}
+	mustContain(t, out[0],
+		`sj_evt.fire("Predicted.RGuid", "`+Mask(rguid)+`", false)`,
+		`bus.emit('App.Scope.convId','`+Mask(convID)+`',true)`,
+		`\"A.sid\", \"`+Mask(sid)+`\"`)
+	mustContain(t, out[1], Mask(rguid), Mask(convID), Mask(sid))
+
+	// Check sees a learned value that was left behind.
+	s := New(Options{})
+	s.Learn(Page{Name: "a", Body: []byte(page)})
+	if err := s.Check(Page{Name: "b"}, []byte(other)); err == nil {
+		t.Error("Check missed a learned event token")
+	}
+
+	// Look-alikes stay: short second argument, plain word, spaces, bare value,
+	// undotted name, non-token last part, mismatched quotes.
+	for _, in := range []string{
+		`<script>sj_evt.fire("Predicted.RGuid", "ab12", false);</script>`,
+		`<script>sj_evt.fire("Predicted.RGuid", "short", false);</script>`,
+		`<script>sj_evt.fire("Predicted.Conversation", "conversation", false);</script>`,
+		`<script>sj_evt.fire("Predicted.RGuid", "two words 12345", false);</script>`,
+		`<script>sj_evt.fire("Predicted.RGuid", 123456789012, false);</script>`,
+		`<script>sj_evt.fire("RGuid", "0f1e2d3c4b5a69788796a5b4c3d2e1f0", false);</script>`,
+		`<script>sj_evt.fire("Predicted.Other", "0f1e2d3c4b5a69788796a5b4c3d2e1f0", false);</script>`,
+		`<script>sj_evt.fire("Predicted.RGuid', "0f1e2d3c4b5a69788796a5b4c3d2e1f0", false);</script>`,
+	} {
+		if got := run(t, Options{}, nil, Page{Name: "p", Body: []byte(in)})[0]; got != in {
+			t.Errorf("%s became %s", in, got)
+		}
+	}
+}
+
 func TestAds(t *testing.T) {
 	page := `<ol id="b_results"><li class="b_ad b_adTop"><ul><li class="b_adLastChild">` +
 		`<a href="https://www.bing.com/aclk?ld=e8abc&u=aHR0cHM6Ly9leGFtcGxlLmNvbQ">Shop</a></li></ul></li>` +

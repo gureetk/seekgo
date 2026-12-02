@@ -15,11 +15,12 @@ import (
 
 // Fixed values that the place rules write.
 const (
-	CityValue    = "Anytown"
-	CountryValue = "US"
-	StateValue   = "XX"
-	PostalValue  = "00000"
-	CoordValue   = "0"
+	CityValue     = "Anytown"
+	CountryValue  = "US"
+	StateValue    = "XX"
+	PostalValue   = "00000"
+	CoordValue    = "0"
+	TimeZoneValue = "Etc/UTC"
 )
 
 // fixedValues are what the scrubber itself writes into places. They are
@@ -43,30 +44,39 @@ const (
 	placeCountry
 	placeState
 	placePostal
+	placeTimeZone
 )
 
-// Place fields, by name as written: Brave's, Bing's Region and RevIpCC, and
-// the other spellings that the director's tool 0.7 knows.
+// Place fields, matched without regard to case: Brave's, Bing's Region and
+// RevIpCC, time zone fields, and the other spellings that the director's
+// tool 0.7 knows.
 var placeFields = map[string]placeKind{
 	"city":                placeCity,
 	"user_location_label": placeLabel, "location_label": placeLabel,
-	"header_country": placeCountry, "country_code": placeCountry, "countryCode": placeCountry,
-	"Region": placeCountry, "RevIpCC": placeCountry,
-	"state": placeState, "province": placeState, "region_code": placeState, "regionCode": placeState,
-	"postal_code": placePostal, "postalCode": placePostal,
+	"header_country": placeCountry, "country_code": placeCountry, "countrycode": placeCountry,
+	"region": placeCountry, "revipcc": placeCountry,
+	"state": placeState, "province": placeState, "region_code": placeState, "regioncode": placeState,
+	"postal_code": placePostal, "postalcode": placePostal,
+	"timezone": placeTimeZone, "time_zone": placeTimeZone, "tz": placeTimeZone, "tzid": placeTimeZone,
 }
 
-func isPlaceField(name string) bool { return placeFields[name] != 0 }
+func placeKindOf(name string) placeKind { return placeFields[strings.ToLower(name)] }
+
+func isPlaceField(name string) bool { return placeKindOf(name) != 0 }
 
 // reStateCode is the only kind of value a state field counts with: "state"
 // has many other meanings in page scripts, such as Bing's state:"success".
 var reStateCode = regexp.MustCompile(`^[A-Z]{2,3}$`)
 
+// reTimeZone is an IANA time zone name: Area/Place or Area/Place/Place.
+var reTimeZone = regexp.MustCompile(`^[A-Z][A-Za-z]+(?:\\?/[A-Z][A-Za-z0-9_+-]+){1,2}$`)
+
 // placeValue returns the fixed value for a place field, and false when the
 // field's value does not count: a state that is not 2 or 3 upper-case
-// letters, or a country that is not 2 letters.
+// letters, a country that is not 2 letters, or a time zone that is not an
+// IANA zone name.
 func placeValue(name, val string) (string, bool) {
-	switch placeFields[name] {
+	switch placeKindOf(name) {
 	case placeCity:
 		return CityValue, true
 	case placeLabel:
@@ -83,17 +93,23 @@ func placeValue(name, val string) (string, bool) {
 		return StateValue, true
 	case placePostal:
 		return PostalValue, true
+	case placeTimeZone:
+		if !reTimeZone.MatchString(val) {
+			return "", false
+		}
+		return TimeZoneValue, true
 	}
 	return "", false
 }
 
-// learnPlaceField records what a place field gives away. A state is never
-// learned: its value is a code, not a name.
+// learnPlaceField records what a place field gives away. A state or time
+// zone is never learned: its value is a code or zone name, not a place
+// name.
 func (s *Scrubber) learnPlaceField(name, val string) {
 	if _, ok := placeValue(name, val); !ok {
 		return
 	}
-	switch placeFields[name] {
+	switch placeKindOf(name) {
 	case placeCity, placePostal:
 		s.addPlace(val)
 	case placeLabel:

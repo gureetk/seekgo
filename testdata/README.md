@@ -33,6 +33,13 @@ internal/scrub/shapes.go: the place field of Brave's page data
 serving-site code (`DA`) in the four Bing web pages, which became
 `XXXX00`; one value each. No golden file changed.
 
+On 2026-12-01 (M20) the captured pages were scrubbed again as one run by
+the new rules of internal/scrub: Bing's `Predicted.RGuid` event argument
+in two Bing web pages (`bing/web.full.html` and `bing/web_none.plain.html`),
+which was masked to keep its length and shape, and the `StartDate` and
+`EndDate` parameters of the date-filter link in all four Bing web pages,
+which became `01%2f01%2f2026+00%3a00%3a00`. No golden file changed.
+
 The Startpage pages (M15) were captured on 2026-11-30 by seekgo-probe 0.8,
 scrubbed by it and checked by the director, who then masked the `ep`, `ek`
 and `ekdata` values of every Anonymous View link, which Startpage issues
