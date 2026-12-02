@@ -42,12 +42,35 @@ refs/tags/*)
 	;;
 esac
 
+is_latest_tag() {
+	cur=${1#v}
+	IFS=. read -r cmaj cmin cpat <<EOF
+$cur
+EOF
+	git tag -l 'v*' 2>/dev/null | while IFS= read -r other; do
+		printf '%s\n' "$other" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || continue
+		o=${other#v}
+		IFS=. read -r omaj omin opat <<EOF
+$o
+EOF
+		if [ "$omaj" -gt "$cmaj" ] ||
+			{ [ "$omaj" -eq "$cmaj" ] && [ "$omin" -gt "$cmin" ]; } ||
+			{ [ "$omaj" -eq "$cmaj" ] && [ "$omin" -eq "$cmin" ] && [ "$opat" -gt "$cpat" ]; }; then
+			exit 1
+		fi
+	done
+}
+
 case $kind in
 tag)
 	version=${tag#v}
 	apk_version=$version
 	release_tag=$tag
-	image_tags="$version latest"
+	if is_latest_tag "$tag"; then
+		image_tags="$version latest"
+	else
+		image_tags=$version
+	fi
 	;;
 dev)
 	version=dev-$short
