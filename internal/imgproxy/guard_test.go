@@ -37,6 +37,8 @@ func TestBlocked(t *testing.T) {
 		"64:ff9b:1:0:8:808:800::", // 8.8.8.8 as a /64 gateway embeds it
 		// benchmarking
 		"2001:2::", "2001:2::1", "2001:2:0:ffff:ffff:ffff:ffff:ffff",
+		// IPv4-translated (::ffff:0:0:0/96), public and private embedded IPv4
+		"::ffff:0:0:0", "::ffff:0:127.0.0.1", "::ffff:0:8.8.8.8", "::ffff:0:169.254.169.254", "::ffff:0:ffff:ffff",
 	}
 	allowed := []string{
 		"8.8.8.8", "1.1.1.1", "151.101.1.69", "204.79.197.200", "172.15.255.255", "172.32.0.1",

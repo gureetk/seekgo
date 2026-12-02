@@ -54,18 +54,19 @@ var blockedPrefixes = func() []netip.Prefix {
 		"240.0.0.0/4",        // reserved, and 255.255.255.255
 		"169.254.169.254/32", // cloud metadata, also link-local
 		// IPv6
-		"::/96",          // IPv4-compatible (deprecated), with :: and ::1
-		"64:ff9b:1::/48", // local-use NAT64, RFC 8215: a gateway on the host's own network
-		"100::/64",       // discard
-		"2001::/32",      // Teredo, which tunnels to an embedded IPv4
-		"2001:2::/48",    // benchmarking, RFC 5180
-		"2001:db8::/32",  // documentation
-		"2001:10::/28",   // ORCHID
-		"2001:20::/28",   // ORCHIDv2
-		"2002::/16",      // 6to4, which tunnels to an embedded IPv4
-		"3fff::/20",      // documentation
-		"5f00::/16",      // segment routing SIDs
-		"fec0::/10",      // site-local (deprecated)
+		"::/96",           // IPv4-compatible (deprecated), with :: and ::1
+		"::ffff:0:0:0/96", // IPv4-translated (SIIT), RFC 2765
+		"64:ff9b:1::/48",  // local-use NAT64, RFC 8215: a gateway on the host's own network
+		"100::/64",        // discard
+		"2001::/32",       // Teredo, which tunnels to an embedded IPv4
+		"2001:2::/48",     // benchmarking, RFC 5180
+		"2001:db8::/32",   // documentation
+		"2001:10::/28",    // ORCHID
+		"2001:20::/28",    // ORCHIDv2
+		"2002::/16",       // 6to4, which tunnels to an embedded IPv4
+		"3fff::/20",       // documentation
+		"5f00::/16",       // segment routing SIDs
+		"fec0::/10",       // site-local (deprecated)
 	} {
 		out = append(out, netip.MustParsePrefix(s))
 	}

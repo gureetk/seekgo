@@ -245,7 +245,7 @@ func (f *fetcher) Fetch(ctx context.Context, target string) (*Image, error) {
 	if resp.ContentLength > MaxBodyBytes {
 		return nil, fmt.Errorf("%w: Content-Length %d", ErrTooLarge, resp.ContentLength)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxBodyBytes+1))
+	body, err := readBody(resp.Body, resp.ContentLength)
 	if err != nil {
 		return nil, err
 	}
@@ -256,6 +256,38 @@ func (f *fetcher) Fetch(ctx context.Context, target string) (*Image, error) {
 		return nil, fmt.Errorf("%w: body does not start like %s", ErrType, ct)
 	}
 	return &Image{ContentType: ct, Body: body}, nil
+}
+
+// readBody reads at most MaxBodyBytes+1 bytes from r. When contentLength is
+// known and within MaxBodyBytes it reads into a single buffer of that size
+// plus one, avoiding io.ReadAll's doubling; the limit reader still bounds
+// the read so a lying header gains nothing.
+func readBody(r io.Reader, contentLength int64) ([]byte, error) {
+	lr := io.LimitReader(r, MaxBodyBytes+1)
+	if contentLength < 0 || contentLength > MaxBodyBytes {
+		return io.ReadAll(lr)
+	}
+	buf := make([]byte, 0, contentLength+1)
+	for {
+		n, err := lr.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if err != nil {
+			if err == io.EOF {
+				return buf, nil
+			}
+			return buf, err
+		}
+		if len(buf) == cap(buf) {
+			if len(buf) > MaxBodyBytes {
+				return buf, nil
+			}
+			rest, err := io.ReadAll(lr)
+			if err != nil {
+				return nil, err
+			}
+			return append(buf, rest...), nil
+		}
+	}
 }
 
 // reason names an error's kind for the log, without the URL, which a
