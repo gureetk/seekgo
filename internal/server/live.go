@@ -34,8 +34,9 @@ var builtEngines = map[string]func() engine.Engine{
 }
 
 // engineSet is the engines a server searches, with a netx client each.
+// Built once in buildEngines and read-only afterwards.
 type engineSet struct {
-	registry *engine.Registry
+	byID map[string]engine.Engine
 	// order lists the enabled engines' IDs in search order.
 	order   []string
 	clients map[string]netx.Client
@@ -43,6 +44,41 @@ type engineSet struct {
 	// engine with none is not capped.
 	caps    map[string]*netx.RateCap
 	closers []func()
+}
+
+// add stores e by its ID, refusing an empty or repeated ID.
+func (es *engineSet) add(e engine.Engine) error {
+	id := e.Info().ID
+	if id == "" {
+		return fmt.Errorf("engine: register: empty ID")
+	}
+	if _, ok := es.byID[id]; ok {
+		return fmt.Errorf("engine: register: %q is already registered", id)
+	}
+	es.byID[id] = e
+	return nil
+}
+
+// selectEngines returns the engines in byID named in ids that serve
+// category c, in the order of ids. An ID that is unknown or listed twice
+// is left out after its first use.
+func selectEngines(byID map[string]engine.Engine, c engine.Category, ids []string) []engine.Engine {
+	if c == "" {
+		c = engine.Web
+	}
+	seen := map[string]bool{}
+	var out []engine.Engine
+	for _, id := range ids {
+		e, ok := byID[id]
+		if !ok || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if slices.Contains(e.Info().Categories, c) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func (es *engineSet) client(id string) netx.Client { return es.clients[id] }
@@ -65,7 +101,7 @@ func (es *engineSet) takeToken(id string) bool {
 // a live engine.
 func (es *engineSet) warm(log *slog.Logger) {
 	for _, id := range es.order {
-		e, ok := es.registry.Get(id)
+		e, ok := es.byID[id]
 		if !ok {
 			continue
 		}
@@ -104,7 +140,7 @@ func engineOrder(cfg *config.Config) []string {
 // buildEngines registers every enabled engine that this build has, each
 // with its own plain client with the [outbound] options.
 func buildEngines(cfg *config.Config) (*engineSet, error) {
-	es := &engineSet{registry: engine.NewRegistry(), clients: map[string]netx.Client{}, caps: map[string]*netx.RateCap{}}
+	es := &engineSet{byID: map[string]engine.Engine{}, clients: map[string]netx.Client{}, caps: map[string]*netx.RateCap{}}
 	n, per, err := config.ParseRate(cfg.Outbound.Rate)
 	if err != nil {
 		return nil, fmt.Errorf("server: outbound.rate: %w", err)
@@ -124,7 +160,7 @@ func buildEngines(cfg *config.Config) (*engineSet, error) {
 			es.close()
 			return nil, fmt.Errorf("server: engine %s: %w", id, err)
 		}
-		if err := es.registry.Register(build()); err != nil {
+		if err := es.add(build()); err != nil {
 			es.close()
 			return nil, fmt.Errorf("server: %w", err)
 		}
@@ -238,7 +274,7 @@ func (r *searchRun) everyEngineFailed() bool {
 // error means ctx ended first. An engine that opts leaves out is not
 // asked, and is not named among the unresponsive.
 func (s *Server) runSearch(ctx context.Context, q engine.Query, opts searchOptions) (*searchRun, error) {
-	engines := chooseEngines(s.engines.registry.Select(q.CategoryOrWeb(), s.engines.order), opts.only)
+	engines := chooseEngines(selectEngines(s.engines.byID, q.CategoryOrWeb(), s.engines.order), opts.only)
 	if len(engines) == 0 {
 		return nil, &errNoAnswer{}
 	}
@@ -355,7 +391,7 @@ func lastPage(engines []engine.Engine, q engine.Query) int {
 
 // engineName returns an engine's display name, or its ID.
 func (s *Server) engineName(id string) string {
-	if e, ok := s.engines.registry.Get(id); ok {
+	if e, ok := s.engines.byID[id]; ok {
 		if n := safeInfo(e).Name; n != "" {
 			return n
 		}
