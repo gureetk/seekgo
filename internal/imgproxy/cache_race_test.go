@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // diskBytes adds up the cache files on disk, leaving out temporary ones.
@@ -78,5 +79,46 @@ func TestCacheFailedReadKeepsANewerEntry(t *testing.T) {
 	}
 	if n, size := c.Size(); n != 0 || size != 0 {
 		t.Errorf("Size = %d, %d", n, size)
+	}
+}
+
+// TestCacheEvictKeepsConcurrentPut: once evictLocked has renamed a victim
+// to a .tmp- name and released c.mu, a Put of the same key writes a fresh
+// file that the subsequent removal of the renamed victims must not touch.
+func TestCacheEvictKeepsConcurrentPut(t *testing.T) {
+	clock := &fakeClock{t: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
+	c := openTestCache(t, t.TempDir(), clock)
+	entry := int64(len(encodeEntry(image(200, 0))))
+	c.maxBytes, c.lowWater = 2*entry, entry
+
+	const target = "https://example.com/same"
+	c.Put(target, image(200, 1))
+	clock.advance(time.Second)
+	c.Put("https://example.com/other", image(200, 2))
+
+	// Lower cap so target (oldest) is evicted and renamed to .tmp-* under lock.
+	c.mu.Lock()
+	c.maxBytes, c.lowWater = entry, entry
+	victims, err := c.evictLocked()
+	c.mu.Unlock()
+	if err != nil {
+		t.Fatalf("evictLocked: %v", err)
+	}
+	if len(victims) != 1 || !strings.HasPrefix(filepath.Base(victims[0]), ".tmp-") {
+		t.Fatalf("victims = %v, want one .tmp- file", victims)
+	}
+
+	// Put the same key before removeFiles deletes the renamed victim.
+	c.mu.Lock()
+	c.maxBytes, c.lowWater = 10*entry, 5*entry
+	c.mu.Unlock()
+	c.Put(target, image(200, 99))
+
+	if err := removeFiles(victims); err != nil {
+		t.Fatalf("removeFiles: %v", err)
+	}
+	got, ok := c.Get(target)
+	if !ok || got.Body[199] != 99 {
+		t.Fatalf("concurrent Put lost: ok=%v, got=%v", ok, got)
 	}
 }

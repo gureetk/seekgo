@@ -148,9 +148,9 @@ func (c *Cache) scan() error {
 		return err
 	}
 	c.mu.Lock()
-	err = c.evictLocked()
+	victims, err := c.evictLocked()
 	c.mu.Unlock()
-	if err != nil {
+	if err := errors.Join(err, removeFiles(victims)); err != nil {
 		c.warn("image cache eviction failed", err)
 	}
 	return nil
@@ -268,21 +268,23 @@ func (c *Cache) Put(target string, img *Image) {
 		c.warn("image cache write failed; serving without caching", err)
 		return
 	}
+	var victims []string
+	var eerr error
 	c.mu.Lock()
 	if err = os.Rename(tmp, c.path(key)); err != nil {
 		os.Remove(tmp)
 	} else {
 		c.dropLocked(key)
 		c.addLocked(key, size, now)
-		if eerr := c.evictLocked(); eerr != nil {
-			c.mu.Unlock()
-			c.warn("image cache eviction failed", eerr)
-			return
-		}
+		victims, eerr = c.evictLocked()
 	}
 	c.mu.Unlock()
 	if err != nil {
 		c.warn("image cache write failed; serving without caching", err)
+		return
+	}
+	if err := errors.Join(eerr, removeFiles(victims)); err != nil {
+		c.warn("image cache eviction failed", err)
 	}
 }
 
@@ -344,12 +346,13 @@ func (c *Cache) removeLocked(key string) error {
 }
 
 // evictLocked drops the oldest entries until the total is at the
-// low-water mark, removing each file before the lock is released. It does
-// nothing while the total is under the cap, and returns the removals that
-// failed.
-func (c *Cache) evictLocked() error {
+// low-water mark, renaming each victim file to a .tmp- name in the same
+// folder so the caller can remove them after releasing c.mu without racing
+// a concurrent Put of the same key. It does nothing while the total is
+// under the cap, and returns the renamed paths and any rename errors.
+func (c *Cache) evictLocked() ([]string, error) {
 	if c.total <= c.maxBytes {
-		return nil
+		return nil, nil
 	}
 	keys := make([]string, 0, len(c.entries))
 	for k := range c.entries {
@@ -362,12 +365,31 @@ func (c *Cache) evictLocked() error {
 		}
 		return keys[i] < keys[j]
 	})
+	var victims []string
 	var errs []error
 	for _, k := range keys {
 		if c.total <= c.lowWater {
 			break
 		}
-		if err := c.removeLocked(k); err != nil {
+		c.dropLocked(k)
+		c.gen++
+		p := c.path(k)
+		tmp := filepath.Join(filepath.Dir(p), fmt.Sprintf(".tmp-evict-%d", c.gen))
+		if err := os.Rename(p, tmp); err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		victims = append(victims, tmp)
+	}
+	return victims, errors.Join(errs...)
+}
+
+func removeFiles(paths []string) error {
+	var errs []error
+	for _, p := range paths {
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, err)
 		}
 	}

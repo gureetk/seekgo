@@ -4,6 +4,7 @@ package imgproxy
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -465,5 +466,114 @@ func TestProxyStreamsCacheWithoutFullAlloc(t *testing.T) {
 	}
 	if grew := after.TotalAlloc - before.TotalAlloc; grew > uint64(len(img.Body))/4 {
 		t.Errorf("streaming cache hit allocated %d bytes for an image of %d", grew, len(img.Body))
+	}
+}
+
+func TestProxySharesConcurrentFetch(t *testing.T) {
+	n := newTestNet(t)
+	var hits atomic.Int32
+	started := make(chan struct{}, 4)
+	release := make(chan struct{})
+	canceled := make(chan struct{}, 4)
+	n.serve("img.example", "151.101.1.69", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		started <- struct{}{}
+		select {
+		case <-release:
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(pngBytes)
+		case <-r.Context().Done():
+			canceled <- struct{}{}
+		}
+	}))
+	p, err := newProxy(Options{Secret: "shared fetch secret", CacheDir: t.TempDir()}, fetcherOptions{resolver: n.res, dial: n.dial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.fetch.transport.CloseIdleConnections)
+
+	// 1. Five concurrent requests for the same uncached URL share one fetch.
+	// The first caller cancels while others wait; it stops waiting and the
+	// shared fetch still completes for the remaining callers.
+	signed, _ := p.Sign("http://img.example/shared.png")
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	defer cancel1()
+	done1 := make(chan int, 1)
+	go func() {
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, signed, nil).WithContext(ctx1))
+		done1 <- w.Code
+	}()
+	<-started
+
+	var wg sync.WaitGroup
+	codes := make([]int, 4)
+	bodies := make([][]byte, 4)
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			w := httptest.NewRecorder()
+			p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, signed, nil))
+			codes[i] = w.Code
+			bodies[i] = w.Body.Bytes()
+		}(i)
+	}
+	// Wait until the other callers have joined the same flight.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		p.mu.Lock()
+		fl := p.flights["http://img.example/shared.png"]
+		nWait := 0
+		if fl != nil {
+			nWait = fl.waiters
+		}
+		p.mu.Unlock()
+		if nWait == 5 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel1()
+	select {
+	case <-done1:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first caller did not stop waiting after cancellation")
+	}
+	close(release)
+	wg.Wait()
+	if got := hits.Load(); got != 1 {
+		t.Errorf("upstream hits = %d, want 1", got)
+	}
+	for i := range codes {
+		if codes[i] != http.StatusOK || !bytes.Equal(bodies[i], pngBytes) {
+			t.Errorf("waiter %d: code=%d len=%d", i, codes[i], len(bodies[i]))
+		}
+	}
+	if _, ok := p.cache.Get("http://img.example/shared.png"); !ok {
+		t.Error("shared fetch result was not cached")
+	}
+
+	// 2. When every waiter cancels, the underlying fetch is cancelled too.
+	release = make(chan struct{})
+	signed2, _ := p.Sign("http://img.example/cancel-all.png")
+	ctxA, cancelA := context.WithCancel(context.Background())
+	doneA := make(chan struct{})
+	go func() {
+		defer close(doneA)
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, signed2, nil).WithContext(ctxA))
+	}()
+	<-started
+	cancelA()
+	select {
+	case <-doneA:
+	case <-time.After(2 * time.Second):
+		t.Fatal("caller did not exit after cancel")
+	}
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("upstream fetch was not cancelled after last waiter left")
 	}
 }

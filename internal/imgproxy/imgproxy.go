@@ -11,6 +11,7 @@
 package imgproxy
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 
 	"github.com/gureetk/seekgo/internal/cacerts"
 )
@@ -47,6 +49,18 @@ type Proxy struct {
 	fetch  *fetcher
 	cache  *Cache // nil when there is no disk cache
 	log    *slog.Logger
+
+	mu      sync.Mutex
+	flights map[string]*imgFlight
+}
+
+type imgFlight struct {
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
+	img     *Image
+	err     error
+	putOnce sync.Once
 }
 
 // New builds a proxy. Its fetch takes CA roots from the host, or from the
@@ -70,7 +84,13 @@ func newProxy(opts Options, fo fetcherOptions) (*Proxy, error) {
 	if fo.userAgent == "" {
 		fo.userAgent = opts.UserAgent
 	}
-	return &Proxy{signer: signer, fetch: newFetcher(fo), cache: OpenCache(opts.CacheDir, log), log: log}, nil
+	return &Proxy{
+		signer:  signer,
+		fetch:   newFetcher(fo),
+		cache:   OpenCache(opts.CacheDir, log),
+		log:     log,
+		flights: map[string]*imgFlight{},
+	}, nil
 }
 
 // Sign returns the proxied URL for an image URL that the server produced,
@@ -94,14 +114,61 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		serveCached(w, cf)
 		return
 	}
-	img, err := p.fetch.Fetch(r.Context(), target)
+	img, fl, err := p.fetchShared(r.Context(), target)
 	if err != nil {
 		p.log.Debug("image fetch failed", "host", hostOf(target), "reason", reason(err))
 		fail(w, status(err))
 		return
 	}
 	serveImage(w, img)
-	p.cache.Put(target, img)
+	fl.putOnce.Do(func() { p.cache.Put(target, img) })
+}
+
+// fetchShared coalesces concurrent fetches of the same uncached target.
+// The fetch runs on its own context while at least one caller is waiting;
+// a caller whose request ends stops waiting at once, and only when the
+// last waiter leaves is the fetch cancelled.
+func (p *Proxy) fetchShared(ctx context.Context, target string) (*Image, *imgFlight, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	p.mu.Lock()
+	fl, ok := p.flights[target]
+	if !ok {
+		fctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		fl = &imgFlight{done: make(chan struct{}), cancel: cancel}
+		p.flights[target] = fl
+		go func() {
+			defer func() {
+				cancel()
+				p.mu.Lock()
+				if p.flights[target] == fl {
+					delete(p.flights, target)
+				}
+				p.mu.Unlock()
+				close(fl.done)
+			}()
+			fl.img, fl.err = p.fetch.Fetch(fctx, target)
+		}()
+	}
+	fl.waiters++
+	p.mu.Unlock()
+
+	select {
+	case <-fl.done:
+		return fl.img, fl, fl.err
+	case <-ctx.Done():
+		p.mu.Lock()
+		fl.waiters--
+		if fl.waiters == 0 {
+			if p.flights[target] == fl {
+				delete(p.flights, target)
+			}
+			fl.cancel()
+		}
+		p.mu.Unlock()
+		return nil, nil, ctx.Err()
+	}
 }
 
 func writeImageHeaders(w http.ResponseWriter, contentType string, size int64) {
