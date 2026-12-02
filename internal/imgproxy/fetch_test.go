@@ -755,3 +755,44 @@ func TestProxyUserAgentOption(t *testing.T) {
 		t.Errorf("status %d, User-Agent %q", w.Code, ua)
 	}
 }
+
+func TestReadBody(t *testing.T) {
+	// Known Content-Length matching body allocates one buffer of len+1.
+	want := make([]byte, 128<<10)
+	copy(want, jpegBytes)
+	want[len(want)-1] = 0xD9
+	got, err := readBody(bytes.NewReader(want), int64(len(want)))
+	if err != nil {
+		t.Fatalf("exact length: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("exact length: body mismatch")
+	}
+	if cap(got) != len(want)+1 {
+		t.Errorf("exact length: cap = %d, want %d (single allocation)", cap(got), len(want)+1)
+	}
+
+	// Lying short Content-Length still reads the rest up to MaxBodyBytes+1.
+	got, err = readBody(bytes.NewReader(want), 16)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("short header: len=%d, err=%v", len(got), err)
+	}
+
+	// Body larger than MaxBodyBytes is capped at MaxBodyBytes+1 regardless of Content-Length.
+	tooBig := make([]byte, MaxBodyBytes+100)
+	for _, cl := range []int64{-1, 16, MaxBodyBytes} {
+		got, err := readBody(bytes.NewReader(tooBig), cl)
+		if err != nil {
+			t.Fatalf("cl=%d: err = %v", cl, err)
+		}
+		if len(got) != MaxBodyBytes+1 {
+			t.Errorf("cl=%d: len = %d, want %d", cl, len(got), MaxBodyBytes+1)
+		}
+	}
+
+	// Zero Content-Length with empty body.
+	got, err = readBody(bytes.NewReader(nil), 0)
+	if err != nil || len(got) != 0 {
+		t.Errorf("zero length: len=%d, err=%v", len(got), err)
+	}
+}
