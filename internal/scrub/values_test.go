@@ -32,6 +32,94 @@ var pos={"lat":-33.8688,"long":151.2093,latitude:"48.8566"};</script>
 	mustContain(t, out, `{header_country:"all",Region:"USA"}`)
 }
 
+func TestPlaceFieldsCaseInsensitive(t *testing.T) {
+	body := `<script>var loc={City:"Westminster",PostalCode:"75008",CountryCode:"GB",COUNTRY_CODE:"fr",region:"de",REGION:"DE",State:"NSW",PROVINCE:"ONT",User_Location_Label:"Paris, FR"};</script>`
+	other := `<p>News from Westminster and Paris.</p><html lang="en-GB">`
+	out := run(t, Options{}, nil, Page{Name: "places", Body: []byte(body)}, Page{Name: "other", Body: []byte(other)})
+	mustContain(t, out[0],
+		`City:"Anytown",PostalCode:"00000",CountryCode:"US",COUNTRY_CODE:"us",region:"us",REGION:"US",State:"XX",PROVINCE:"XX",User_Location_Label:"Anytown, US"`)
+	mustNotContain(t, out[0], "Westminster", "75008", "Paris")
+	mustContain(t, out[1], `lang="en-US"`)
+	mustNotContain(t, out[1], "Westminster", "Paris")
+
+	// Today's value checks still hold regardless of name case.
+	for _, in := range []string{
+		`{State:"success",State:"ca",CountryCode:"USA",region:"all"}`,
+	} {
+		if got := run(t, Options{}, nil, Page{Name: "p", Body: []byte(in)})[0]; got != in {
+			t.Errorf("%s became %s", in, got)
+		}
+	}
+}
+
+func TestTimeZoneFields(t *testing.T) {
+	body := `<script>var cfg={timezone:"Europe/Berlin",TimeZone:"America/Argentina/Buenos_Aires",time_zone:"America/New_York",` +
+		`TIME_ZONE:"America/Port-au-Prince",tz:"Asia/Ho_Chi_Minh",TZ:"Africa/Dar_es_Salaam",tzid:"Pacific/Honolulu",TZID:"Etc/GMT+5"};</script>`
+	out := run(t, Options{}, nil, Page{Name: "tz", Body: []byte(body)})[0]
+	want := `<script>var cfg={timezone:"Etc/UTC",TimeZone:"Etc/UTC",time_zone:"Etc/UTC",` +
+		`TIME_ZONE:"Etc/UTC",tz:"Etc/UTC",TZ:"Etc/UTC",tzid:"Etc/UTC",TZID:"Etc/UTC"};</script>`
+	if out != want {
+		t.Errorf("got  %s\nwant %s", out, want)
+	}
+	// A second scrub changes nothing and learns nothing.
+	s := New(Options{})
+	s.Learn(Page{Name: "tz", Body: []byte(body)})
+	if len(s.places) != 0 || len(s.countries) != 0 {
+		t.Errorf("learned from time zone fields: places %v, countries %v", s.places, s.countries)
+	}
+	if again := run(t, Options{}, nil, Page{Name: "tz", Body: []byte(out)})[0]; again != out {
+		t.Errorf("second scrub changed: %s", again)
+	}
+	// Look-alikes stay: Europe alone, short/invalid names, too many parts, other field names.
+	for _, in := range []string{
+		`{timezone:"Europe"}`,
+		`{tz:"UTC",tzid:"local"}`,
+		`{timezone:"text/html"}`,
+		`{tzid:"America/Indiana/Indianapolis/Extra"}`,
+		`{tz:"12/34"}`,
+		`{other:"Europe/Berlin"}`,
+	} {
+		if got := run(t, Options{}, nil, Page{Name: "p", Body: []byte(in)})[0]; got != in {
+			t.Errorf("%s became %s", in, got)
+		}
+	}
+}
+
+func TestURLDateClock(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{`<a href="/search?q=x&amp;StartDate=11%2F29%2F2026+14%3A35%3A12&amp;EndDate=11%2F29%2F2026+15%3A00%3A00&amp;IsApplied=False">x</a>`,
+			`<a href="/search?q=x&amp;StartDate=01%2F01%2F2026+00%3A00%3A00&amp;EndDate=01%2F01%2F2026+00%3A00%3A00&amp;IsApplied=False">x</a>`},
+		{`<a href="/search?StartDate=11%2f29%2f2026+14%3a35%3a12&amp;EndDate=11%2f29%2f2026+15%3a00%3a00">x</a>`,
+			`<a href="/search?StartDate=01%2f01%2f2026+00%3a00%3a00&amp;EndDate=01%2f01%2f2026+00%3a00%3a00">x</a>`},
+		{`<a href="/x?t=07%2F04%2F2025%2009%3A10%3A11&a=1">x</a>`,
+			`<a href="/x?t=01%2F01%2F2026%2000%3A00%3A00&a=1">x</a>`},
+		{`<a href="/x?d=07/04/2025+09:10:11&a=1">x</a>`,
+			`<a href="/x?d=01/01/2026+00:00:00&a=1">x</a>`},
+		{`<a href="/x?d=07/04/2025%2009:10:11">x</a>`,
+			`<a href="/x?d=01/01/2026%2000:00:00">x</a>`},
+	}
+	for _, c := range cases {
+		got := run(t, Options{}, nil, Page{Name: "p", Body: []byte(c.in)})[0]
+		if got != c.want {
+			t.Errorf("%s\n got  %s\n want %s", c.in, got, c.want)
+		}
+		if again := run(t, Options{}, nil, Page{Name: "p", Body: []byte(got)})[0]; again != got {
+			t.Errorf("second scrub changed %s to %s", got, again)
+		}
+	}
+	// Look-alikes stay: parameter that only starts like a date, date without time, prefixed value.
+	for _, in := range []string{
+		`<a href="/x?d=11%2F29%2F2026+14%3A35%3A12extra&a=1">x</a>`,
+		`<a href="/x?d=07/04/2025+09:10:11.123">x</a>`,
+		`<a href="/x?d=11%2F29%2F2026">x</a>`,
+		`<a href="/x?d=prefix11%2F29%2F2026+14%3A35%3A12">x</a>`,
+	} {
+		if got := run(t, Options{}, nil, Page{Name: "p", Body: []byte(in)})[0]; got != in {
+			t.Errorf("%s became %s", in, got)
+		}
+	}
+}
+
 // Rule 2: a field's value counts only when it is a quoted string or a bare
 // number. A bare word is code.
 func TestBareWordIsCode(t *testing.T) {

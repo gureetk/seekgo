@@ -189,6 +189,26 @@ func eachDottedToken(s string, fn func(span)) {
 	}
 }
 
+// eventTokenRe is a quoted dotted name followed by a comma, as in Bing's
+// sj_evt.fire("Predicted.RGuid", "…", false). Its groups are the opening
+// quote, the last dotted part and the closing quote; the quotes must pair.
+var eventTokenRe = regexp.MustCompile(`(\\?["'])[A-Za-z0-9_$-]+(?:\.[A-Za-z0-9_$-]+)*\.([A-Za-z_$][A-Za-z0-9_$-]*)(\\?["'])\s*,\s*`)
+
+// eachEventToken calls fn with the quoted value after a quoted dotted name
+// whose last part is a token name and a comma, when the value looks opaque
+// (see eachDottedToken).
+func eachEventToken(s string, fn func(span)) {
+	for _, m := range eventTokenRe.FindAllStringSubmatchIndex(s, -1) {
+		if group(s, m, 1) != group(s, m, 3) || !isTokenName(group(s, m, 2)) ||
+			m[1] >= len(s) || !strings.ContainsRune(`"'\`, rune(s[m[1]])) {
+			continue
+		}
+		if v, ok := valueAt(s, m[1]); ok && opaque(v.text(s)) {
+			fn(v)
+		}
+	}
+}
+
 var (
 	tagRe      = regexp.MustCompile(`<[A-Za-z][A-Za-z0-9-]*\s[^<>]*>`)
 	tagIDRe    = regexp.MustCompile(`(?i)\sid\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)

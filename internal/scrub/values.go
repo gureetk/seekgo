@@ -113,6 +113,23 @@ func eachClock(s string, fn func(span)) {
 	}
 }
 
+// urlDateClockRe is a whole URL parameter value holding a date and time in
+// MM/DD/YYYY HH:MM:SS shape, percent-encoded or plain, as in Bing's
+// StartDate and EndDate links (MM%2FDD%2FYYYY+HH%3AMM%3ASS). Its groups are
+// the separators, so the replacement keeps the same spelling.
+var urlDateClockRe = regexp.MustCompile(`^\d{2}(/|%(?i:2f))\d{2}(/|%(?i:2f))\d{4}(\+|%(?i:20))\d{2}(:|%(?i:3a))\d{2}(:|%(?i:3a))\d{2}$`)
+
+// eachClockFix calls fn with every URL parameter whose whole value is a
+// date and time in MM/DD/YYYY HH:MM:SS shape, percent-encoded or plain,
+// replacing it with 01/01/2026 00:00:00 in the same spelling.
+func eachClockFix(s string, fn func(fix)) {
+	eachURLParam(s, func(_ string, v span) {
+		if m := urlDateClockRe.FindStringSubmatch(v.text(s)); m != nil {
+			fn(fix{v, "01" + m[1] + "01" + m[2] + "2026" + m[3] + "00" + m[4] + "00" + m[5] + "00"})
+		}
+	})
+}
+
 // eachQuotedAttr calls fn with the value of every attribute that re finds.
 // re ends at the opening quote, which is its last submatch; the value runs
 // to the same quote, without a backslash before it.

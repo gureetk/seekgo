@@ -157,12 +157,15 @@ func TestCookieValues(t *testing.T) {
 		"SID=AbCdEfGhIjKlMnOpQr12&mkt=en-GB", // a part of 20 chars
 		"short1",                             // under 12: left alone
 		"v%3DQWERTYUIOPASDFGH12",             // URL-encoded
+		"AbCdEf+GhIj/Kl98==",                 // plain cookie whose escaped form appears in a URL
+		"000000000000==",                     // already masked: must not be treated as a secret
 	}
 	body := `<script>var m="8F3E2A1B0C9D4E5F6A7B8C9D0E1F2A3B";s='AbCdEfGhIjKlMnOpQr12';</script>
-<p>short1</p><a href="/x?t=v=QWERTYUIOPASDFGH12">t</a>`
+<p>short1</p><a href="/x?t=v=QWERTYUIOPASDFGH12&amp;c=AbCdEf%2BGhIj%2FKl98%3D%3D&amp;z=000000000000%3D%3D">t</a>`
 	out := run(t, Options{}, cookies, Page{Name: "cookies", Body: []byte(body)})[0]
-	mustNotContain(t, out, "8F3E2A1B0C9D", "AbCdEfGhIjKl", "QWERTYUIOPASDFGH")
-	mustContain(t, out, `"0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A"`, `'AaAaAaXxXxXxXxXxXx00'`, "<p>short1</p>")
+	mustNotContain(t, out, "8F3E2A1B0C9D", "AbCdEfGhIjKl", "QWERTYUIOPASDFGH", "AbCdEf%2BGhIj%2FKl98%3D%3D")
+	mustContain(t, out, `"0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A"`, `'AaAaAaXxXxXxXxXxXx00'`, "<p>short1</p>",
+		"c="+Mask("AbCdEf%2BGhIj%2FKl98%3D%3D"), "z=000000000000%3D%3D")
 }
 
 func TestSessionTokens(t *testing.T) {

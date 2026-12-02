@@ -796,10 +796,14 @@ func sortedKeys(h http.Header) []string {
 }
 
 // lookupHost asks a public service for the host's own addresses, IPv4 and
-// IPv6. Either may fail; that is not an error.
+// IPv6 (IPv4 only when -ipv4 is set). Either may fail; that is not an
+// error.
 func lookupHost(ctx context.Context, cfg *config, cl *clients) []netip.Addr {
 	var out []netip.Addr
 	for i, u := range cfg.lookupURL {
+		if i > 0 && cfg.ipv4 {
+			continue
+		}
 		opts := cl.opts
 		opts.ForceIPv4 = i == 0
 		c, err := netx.NewPlain(opts)
