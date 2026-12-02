@@ -4,7 +4,6 @@ package bing
 import (
 	"bytes"
 	"encoding/json"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -62,7 +61,7 @@ func ParseImages(body []byte) ([]engine.Result, error) {
 		if json.Unmarshal([]byte(m), &meta) != nil {
 			return
 		}
-		page, img, thumb := absURL(meta.PageURL), absURL(meta.ImageURL), absURL(meta.ThumbnailURL)
+		page, img, thumb := browser.AbsURL(meta.PageURL), browser.AbsURL(meta.ImageURL), browser.AbsURL(meta.ThumbnailURL)
 		if page == "" || img == "" || thumb == "" {
 			return
 		}
@@ -118,14 +117,4 @@ func parseSize(s string) (w, h int) {
 		return 0, 0
 	}
 	return w, h
-}
-
-// absURL returns s if it is an absolute http or https address, else "".
-func absURL(s string) string {
-	s = strings.TrimSpace(s)
-	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return ""
-	}
-	return s
 }

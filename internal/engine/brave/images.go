@@ -118,11 +118,11 @@ func size(v any, path ...any) int {
 // absURL returns s if it is an absolute http or https address, else "".
 // A Brave /go/v1/ redirect is not a real address, so it counts as none.
 func absURL(s string) string {
-	s = strings.TrimSpace(s)
-	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	s = browser.AbsURL(s)
+	if s == "" {
 		return ""
 	}
+	u, _ := url.Parse(s)
 	if strings.HasPrefix(u.Path, "/go/v1/") && strings.HasSuffix(u.Hostname(), "brave.com") {
 		return ""
 	}

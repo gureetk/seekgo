@@ -39,3 +39,31 @@ func TestClean(t *testing.T) {
 		}
 	}
 }
+
+func TestAbsURL(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"   ", ""},
+		{"/relative/path", ""},
+		{"//example.com/a.jpg", ""},
+		{"ftp://example.com/a.jpg", ""},
+		{"javascript:alert(1)", ""},
+		{"data:image/png;base64,AAAA", ""},
+		{"http://", ""},
+		{"https://", ""},
+		{"https://example.com/%zz", ""},
+		{"http://example.com/a.jpg", "http://example.com/a.jpg"},
+		{"  https://example.com/p?q=1#frag  ", "https://example.com/p?q=1#frag"},
+		{"HTTP://Example.COM/a.jpg", "HTTP://Example.COM/a.jpg"},
+		{"https://example.com/a b.jpg", "https://example.com/a b.jpg"},
+		{"http://[::1]:80/a.png", "http://[::1]:80/a.png"},
+	}
+	for _, tc := range cases {
+		if got := AbsURL(tc.in); got != tc.want {
+			t.Errorf("AbsURL(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

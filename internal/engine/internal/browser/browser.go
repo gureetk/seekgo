@@ -73,3 +73,14 @@ func Query(pairs ...string) string {
 func Clean(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
+
+// AbsURL returns s, trimmed, if it is an absolute http or https address,
+// else "".
+func AbsURL(s string) string {
+	s = strings.TrimSpace(s)
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	return s
+}
