@@ -42,25 +42,23 @@ const (
 )
 
 // ParseProxy checks a proxy URL and returns it parsed, or nil for "".
+// Every error is a fixed text so a mistyped address never puts a password
+// into logs or -check-config output.
 func ParseProxy(s string) (*url.URL, error) {
 	if s == "" {
 		return nil, nil
 	}
 	u, err := url.Parse(s)
 	if err != nil {
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			err = ue.Err
-		}
-		return nil, fmt.Errorf("netx: proxy: %w", err)
+		return nil, errors.New("netx: proxy: not a valid URL (for example http://user:password@host:3128)")
 	}
 	switch u.Scheme {
 	case "http", "https", "socks5", "socks5h":
 	default:
-		return nil, fmt.Errorf("netx: proxy %q: want http, https, socks5 or socks5h", redactProxy(u))
+		return nil, errors.New("netx: proxy: scheme must be http, https, socks5 or socks5h (for example http://user:password@host:3128)")
 	}
 	if u.Hostname() == "" {
-		return nil, fmt.Errorf("netx: proxy %q: no host", redactProxy(u))
+		return nil, errors.New("netx: proxy: no host (for example http://user:password@host:3128)")
 	}
 	return u, nil
 }

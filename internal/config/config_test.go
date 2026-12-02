@@ -404,6 +404,30 @@ func TestOutboundValidation(t *testing.T) {
 	}
 }
 
+func TestEffectiveRedactsInvalidProxy(t *testing.T) {
+	const pw = "Zq7Pass99Xy"
+	for _, bad := range []string{
+		"http://user:" + pw,
+		"user:" + pw + "@host:80",
+	} {
+		c := Defaults()
+		c.Outbound.Proxy = bad
+		out, err := c.Effective()
+		if err != nil {
+			t.Fatalf("%q: Effective: %v", bad, err)
+		}
+		s := string(out)
+		if !strings.Contains(s, `proxy = "<redacted>"`) {
+			t.Errorf("%q: Effective output did not redact invalid proxy:\n%s", bad, s)
+		}
+		for i := 0; i+4 <= len(pw); i++ {
+			if sub := pw[i : i+4]; strings.Contains(s, sub) {
+				t.Errorf("%q: Effective output holds password fragment %q:\n%s", bad, sub, s)
+			}
+		}
+	}
+}
+
 func TestAPISection(t *testing.T) {
 	if Defaults().API.Enabled {
 		t.Error("the JSON API is on by default")
