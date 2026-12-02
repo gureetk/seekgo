@@ -42,6 +42,9 @@ const (
 	// solver makes before it gives up. The chance that a challenge has no
 	// answer that early is e^-32.
 	triesPerAnswer = 32
+	// MaxFieldBytes is the longest randomData or id accepted from a
+	// challenge page. The saved challenge has 128 and 36 bytes.
+	MaxFieldBytes = 1024
 	// ctxEvery is how many tries pass between looks at the context.
 	ctxEvery = 4096
 )
@@ -123,6 +126,9 @@ func ParseAnubis(body []byte) (*AnubisChallenge, error) {
 	if v.Rules.Difficulty == nil || v.Challenge.RandomData == "" || v.Challenge.ID == "" {
 		return nil, anubisError("challenge lacks its difficulty, random data or id")
 	}
+	if len(v.Challenge.RandomData) > MaxFieldBytes || len(v.Challenge.ID) > MaxFieldBytes {
+		return nil, anubisError("random data or id is longer than %d bytes", MaxFieldBytes)
+	}
 	c := &AnubisChallenge{
 		Algorithm:  v.Rules.Algorithm,
 		Difficulty: *v.Rules.Difficulty,
@@ -173,11 +179,14 @@ func isPathPrefix(p string) bool {
 
 // SolveAnubis finds the challenge's answer. It returns an error wrapping
 // engine.ErrCaptcha for an algorithm that is not a proof of work, a
-// difficulty outside 0 to MaxDifficulty, or no answer within its tries, and
-// ctx's error, wrapped, when ctx ends first.
+// difficulty outside 0 to MaxDifficulty, oversized randomData or id, or no
+// answer within its tries, and ctx's error, wrapped, when ctx ends first.
 func SolveAnubis(ctx context.Context, c *AnubisChallenge) (AnubisSolution, error) {
 	if c.Difficulty < 0 || c.Difficulty > MaxDifficulty {
 		return AnubisSolution{}, anubisError("difficulty %d is outside 0 to %d", c.Difficulty, MaxDifficulty)
+	}
+	if len(c.RandomData) > MaxFieldBytes || len(c.ID) > MaxFieldBytes {
+		return AnubisSolution{}, anubisError("random data or id is longer than %d bytes", MaxFieldBytes)
 	}
 	return solveAnubis(ctx, c, triesPerAnswer<<(4*c.Difficulty))
 }

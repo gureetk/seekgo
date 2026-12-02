@@ -41,6 +41,9 @@ const (
 	// MaxKeyLength is the longest derived key, in bytes. The saved
 	// challenge asks for 32.
 	MaxKeyLength = 64
+	// MaxHexParam is the longest nonce or salt, in hex digits. The saved
+	// challenge has 32 each.
+	MaxHexParam = 1024
 )
 
 // Challenge is the answer to ChallengeRequest: an ALTCHA challenge with
@@ -108,6 +111,9 @@ func solve(ctx context.Context, c *Challenge, maxCounter int) (Solution, error) 
 	h, ok := hashes[p.Algorithm]
 	if !ok {
 		return Solution{}, challengeError("unknown algorithm %q", p.Algorithm)
+	}
+	if len(p.Nonce) > MaxHexParam || len(p.Salt) > MaxHexParam {
+		return Solution{}, challengeError("nonce or salt is longer than %d hex digits", MaxHexParam)
 	}
 	nonce, err1 := hex.DecodeString(p.Nonce)
 	salt, err2 := hex.DecodeString(p.Salt)

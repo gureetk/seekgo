@@ -80,8 +80,9 @@ func TestZeroHexDigits(t *testing.T) {
 	}
 }
 
-// A challenge comes from the network: a difficulty above 5, a negative one
-// or an algorithm that is not a proof of work is a captcha.
+// A challenge comes from the network: a difficulty above 5, a negative one,
+// an oversized randomData or id, or an algorithm that is not a proof of
+// work is a captcha.
 func TestAnubisRefuses(t *testing.T) {
 	for _, ch := range []*AnubisChallenge{
 		{Algorithm: "fast", Difficulty: MaxDifficulty + 1, RandomData: madeUpData, ID: "x"},
@@ -89,6 +90,8 @@ func TestAnubisRefuses(t *testing.T) {
 		{Algorithm: "fast", Difficulty: -1, RandomData: madeUpData, ID: "x"},
 		{Algorithm: "metarefresh", Difficulty: 1, RandomData: madeUpData, ID: "x"},
 		{Algorithm: "", Difficulty: 1, RandomData: madeUpData, ID: "x"},
+		{Algorithm: "fast", Difficulty: 1, RandomData: strings.Repeat("a", MaxFieldBytes+1), ID: "x"},
+		{Algorithm: "fast", Difficulty: 1, RandomData: madeUpData, ID: strings.Repeat("b", MaxFieldBytes+1)},
 	} {
 		start := time.Now()
 		_, err := SolveAnubis(context.Background(), ch)
@@ -151,15 +154,22 @@ func TestParseAnubis(t *testing.T) {
 	if *c != want {
 		t.Errorf("got %+v\nwant %+v", *c, want)
 	}
+	// Fields at exactly MaxFieldBytes are still accepted.
+	atCap := anubisPage("fast", 1, strings.Repeat("a", MaxFieldBytes), strings.Repeat("b", MaxFieldBytes), "")
+	if _, err := ParseAnubis([]byte(atCap)); err != nil {
+		t.Errorf("at cap (%d bytes): %v", MaxFieldBytes, err)
+	}
 }
 
 func TestParseAnubisRefuses(t *testing.T) {
 	for name, page := range map[string]string{
-		"no challenge":     `<html><body>Startpage</body></html>`,
-		"not JSON":         `<script id="anubis_challenge" type="application/json">{"rules":</script>`,
-		"no difficulty":    `<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"fast"},"challenge":{"id":"a","randomData":"b"}}</script>`,
-		"no random data":   `<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"fast","difficulty":4},"challenge":{"id":"a"}}</script>`,
-		"no end of script": `<script id="anubis_challenge" type="application/json">{"rules":{}}`,
+		"no challenge":        `<html><body>Startpage</body></html>`,
+		"not JSON":            `<script id="anubis_challenge" type="application/json">{"rules":</script>`,
+		"no difficulty":       `<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"fast"},"challenge":{"id":"a","randomData":"b"}}</script>`,
+		"no random data":      `<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"fast","difficulty":4},"challenge":{"id":"a"}}</script>`,
+		"no end of script":    `<script id="anubis_challenge" type="application/json">{"rules":{}}`,
+		"randomData too long": anubisPage("fast", 1, strings.Repeat("a", MaxFieldBytes+1), "id", ""),
+		"id too long":         anubisPage("fast", 1, madeUpData, strings.Repeat("b", MaxFieldBytes+1), ""),
 	} {
 		if _, err := ParseAnubis([]byte(page)); !errors.Is(err, engine.ErrCaptcha) {
 			t.Errorf("%s: %v, want a captcha", name, err)

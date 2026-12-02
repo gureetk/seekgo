@@ -24,7 +24,12 @@ const verifyURL = base + "/captcha/verify"
 
 // DefaultTokenLife is how long a token is kept when the cookie gives no
 // expiry. The handshake also runs again when Mojeek rejects the token.
-const DefaultTokenLife = time.Hour
+// MinTokenLife and MaxTokenLife bound cookie-supplied lifetimes.
+const (
+	DefaultTokenLife = time.Hour
+	MinTokenLife     = 5 * time.Minute
+	MaxTokenLife     = 24 * time.Hour
+)
 
 // VerifyRequest returns the handshake's second request: a multipart POST
 // with one part named altcha that holds payload (see VerifyPayload).
@@ -121,21 +126,27 @@ func (s Solver) token(resp *netx.Response) (netx.Token, error) {
 	if s.Now != nil {
 		now = s.Now
 	}
+	t := now()
+	maxSecs := int(MaxTokenLife / time.Second)
 	for i := len(resp.SetCookies) - 1; i >= 0; i-- {
 		ck := resp.SetCookies[i]
-		if ck.Name != TokenCookie || ck.Value == "" {
+		if ck.Name != TokenCookie || ck.Value == "" || ck.MaxAge < 0 {
 			continue
 		}
-		exp := now().Add(DefaultTokenLife)
+		life := DefaultTokenLife
 		switch {
 		case ck.MaxAge > 0:
-			exp = now().Add(time.Duration(ck.MaxAge) * time.Second)
-		case ck.MaxAge < 0:
-			continue // deleted
+			// Compare Max-Age against the upper limit in seconds before
+			// multiplying so a huge value cannot overflow time.Duration.
+			if ck.MaxAge >= maxSecs {
+				life = MaxTokenLife
+			} else {
+				life = max(time.Duration(ck.MaxAge)*time.Second, MinTokenLife)
+			}
 		case !ck.Expires.IsZero():
-			exp = ck.Expires
+			life = min(max(ck.Expires.Sub(t), MinTokenLife), MaxTokenLife)
 		}
-		return netx.Token{Cookies: map[string]string{TokenCookie: ck.Value}, Expires: exp}, nil
+		return netx.Token{Cookies: map[string]string{TokenCookie: ck.Value}, Expires: t.Add(life)}, nil
 	}
 	return netx.Token{}, challengeError("verify set no %s cookie", TokenCookie)
 }
