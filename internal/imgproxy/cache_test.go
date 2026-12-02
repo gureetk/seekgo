@@ -376,3 +376,94 @@ func TestCacheConcurrentUse(t *testing.T) {
 		t.Errorf("%d bytes on disk, index says %d", onDisk, size)
 	}
 }
+
+func TestProxyStreamCacheChecks(t *testing.T) {
+	n := newTestNet(t)
+	var hits atomic.Int32
+	n.serve("img.example", "151.101.1.69", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(pngBytes)
+	}))
+	p, err := newProxy(Options{Secret: "stream test secret", CacheDir: t.TempDir()}, fetcherOptions{resolver: n.res, dial: n.dial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.fetch.transport.CloseIdleConnections)
+
+	const target = "http://img.example/a.png"
+	signed, _ := p.Sign(target)
+
+	// Warm the cache.
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, signed, nil))
+	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), pngBytes) || hits.Load() != 1 {
+		t.Fatalf("warm: code=%d hits=%d", w.Code, hits.Load())
+	}
+
+	// Damaged, oversized, and long-type-line cache files are dropped and
+	// trigger a fresh upstream fetch instead of serving bad data.
+	oversized := append([]byte("image/png\n"), make([]byte, MaxBodyBytes+1)...)
+	copy(oversized[len("image/png\n"):], pngBytes)
+	longType := append([]byte(strings.Repeat("a", 65)+"\n"), pngBytes...)
+	badFiles := map[string][]byte{
+		"wrong magic":    []byte("image/png\nnot a png"),
+		"oversized body": oversized,
+		"long type line": longType,
+	}
+	wantHits := int32(1)
+	for name, data := range badFiles {
+		if err := os.WriteFile(p.cache.path(cacheKey(target)), data, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, signed, nil))
+		wantHits++
+		if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), pngBytes) || hits.Load() != wantHits {
+			t.Errorf("%s: code=%d len=%d hits=%d, want 200 %d %d", name, w.Code, w.Body.Len(), hits.Load(), len(pngBytes), wantHits)
+		}
+	}
+}
+
+type discardResponseWriter struct {
+	h http.Header
+	n int64
+}
+
+func (d *discardResponseWriter) Header() http.Header { return d.h }
+func (d *discardResponseWriter) WriteHeader(int)     {}
+func (d *discardResponseWriter) Write(p []byte) (int, error) {
+	d.n += int64(len(p))
+	return len(p), nil
+}
+
+func TestProxyStreamsCacheWithoutFullAlloc(t *testing.T) {
+	n := newTestNet(t)
+	p, err := newProxy(Options{Secret: "stream alloc secret", CacheDir: t.TempDir()}, fetcherOptions{resolver: n.res, dial: n.dial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.fetch.transport.CloseIdleConnections)
+
+	const target = "http://img.example/large.png"
+	img := image(1<<20, 7)
+	p.cache.Put(target, img)
+	signed, _ := p.Sign(target)
+
+	// Warm up one request, then measure allocations on the next hit.
+	req := httptest.NewRequest(http.MethodGet, signed, nil)
+	p.ServeHTTP(&discardResponseWriter{h: http.Header{}}, req)
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	dw := &discardResponseWriter{h: http.Header{}}
+	p.ServeHTTP(dw, req)
+	runtime.ReadMemStats(&after)
+
+	if dw.n != int64(len(img.Body)) {
+		t.Fatalf("wrote %d bytes, want %d", dw.n, len(img.Body))
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > uint64(len(img.Body))/4 {
+		t.Errorf("streaming cache hit allocated %d bytes for an image of %d", grew, len(img.Body))
+	}
+}

@@ -89,8 +89,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, code)
 		return
 	}
-	if img, ok := p.cache.Get(target); ok {
-		serveImage(w, img)
+	if cf, ok := p.cache.openCached(target); ok {
+		defer cf.Close()
+		serveCached(w, cf)
 		return
 	}
 	img, err := p.fetch.Fetch(r.Context(), target)
@@ -103,14 +104,23 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.cache.Put(target, img)
 }
 
-func serveImage(w http.ResponseWriter, img *Image) {
+func writeImageHeaders(w http.ResponseWriter, contentType string, size int64) {
 	h := w.Header()
-	h.Set("Content-Type", img.ContentType)
-	h.Set("Content-Length", strconv.Itoa(len(img.Body)))
+	h.Set("Content-Type", contentType)
+	h.Set("Content-Length", strconv.FormatInt(size, 10))
 	h.Set("Cache-Control", CacheControl)
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
+}
+
+func serveImage(w http.ResponseWriter, img *Image) {
+	writeImageHeaders(w, img.ContentType, int64(len(img.Body)))
 	w.Write(img.Body)
+}
+
+func serveCached(w http.ResponseWriter, cf *cachedFile) {
+	writeImageHeaders(w, cf.contentType, cf.size)
+	io.Copy(w, io.LimitReader(cf.file, cf.size))
 }
 
 // hostOf gives the host for the log. The rest of the URL stays out: an
