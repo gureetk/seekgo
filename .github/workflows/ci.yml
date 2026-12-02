@@ -87,6 +87,8 @@ jobs:
         goarch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-tags: true
       - uses: actions/setup-go@v7
         with:
           go-version: stable
@@ -264,6 +266,8 @@ jobs:
       NFPM_VERSION: v2.49.0
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-tags: true
       - uses: actions/setup-go@v7
         with:
           go-version: stable
@@ -311,6 +315,8 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-tags: true
       - name: Names for this run
         run: sh .github/scripts/release-names.sh "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" >>"$GITHUB_ENV"
       - uses: actions/download-artifact@v8
@@ -374,6 +380,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-tags: true
           sparse-checkout: |
             deploy/install.sh
             compose.yaml

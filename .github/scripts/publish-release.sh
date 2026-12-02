@@ -130,8 +130,12 @@ if [ "$kind" = dev ]; then
 	run_gh release create "$rtag" "$dist"/* --prerelease --latest=false \
 		--target "$sha" --title "dev ($(printf '%s' "$sha" | cut -c1-7))" --notes-file "$notes"
 else
+	latest_flag=--latest=false
+	case " $image_tags " in
+	*" latest "*) latest_flag=--latest ;;
+	esac
 	# The tag exists already (the run is for it); gh must not make another.
-	run_gh release create "$rtag" "$dist"/* --verify-tag --latest \
+	run_gh release create "$rtag" "$dist"/* --verify-tag "$latest_flag" \
 		--title "Seekgo ${version}" --notes-file "$notes"
 fi
 run_gh release view "$rtag" --json assets --jq '.assets[] | "\(.name) \(.size)"'

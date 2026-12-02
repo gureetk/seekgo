@@ -19,7 +19,14 @@ fail() {
 
 # --- names -------------------------------------------------------------------
 sha=abcdef1234567890abcdef1234567890abcdef12
-names() { sh "$here/release-names.sh" "$@"; }
+# Run release-names.sh in a controlled temporary git repo so tests do not
+# depend on tags in the real checkout.
+repo=$tmp/repo
+mkdir "$repo"
+git -C "$repo" init -q
+git -C "$repo" -c user.name=t -c user.email=t@t commit --allow-empty -m init -q
+
+names() { (cd "$repo" && sh "$here/release-names.sh" "$@"); }
 expect_names() {
 	want=$1
 	shift
@@ -36,17 +43,55 @@ SEEKGO_APK_VERSION=0.0.0_git77
 SEEKGO_RELEASE_TAG=dev
 SEEKGO_IMAGE_TAGS=dev' refs/heads/main "$sha" 77
 
-expect_names 'SEEKGO_KIND=tag
-SEEKGO_VERSION=1.2.3
-SEEKGO_APK_VERSION=1.2.3
-SEEKGO_RELEASE_TAG=v1.2.3
-SEEKGO_IMAGE_TAGS=1.2.3 latest' refs/tags/v1.2.3 "$sha" 78
-
+# First tag ever (no existing tags, and with itself present): gets latest.
 expect_names 'SEEKGO_KIND=tag
 SEEKGO_VERSION=0.1.0
 SEEKGO_APK_VERSION=0.1.0
 SEEKGO_RELEASE_TAG=v0.1.0
 SEEKGO_IMAGE_TAGS=0.1.0 latest' refs/tags/v0.1.0 "$sha" 79
+
+git -C "$repo" tag v0.1.0
+git -C "$repo" tag dev
+git -C "$repo" tag v99.0.0-rc1
+expect_names 'SEEKGO_KIND=tag
+SEEKGO_VERSION=0.1.0
+SEEKGO_APK_VERSION=0.1.0
+SEEKGO_RELEASE_TAG=v0.1.0
+SEEKGO_IMAGE_TAGS=0.1.0 latest' refs/tags/v0.1.0 "$sha" 79
+
+# Higher tag: v0.9.0, then v0.10.0 (numeric comparison: 10 > 9), then v1.2.3 and v10.20.30.
+git -C "$repo" tag v0.9.0
+expect_names 'SEEKGO_KIND=tag
+SEEKGO_VERSION=0.9.0
+SEEKGO_APK_VERSION=0.9.0
+SEEKGO_RELEASE_TAG=v0.9.0
+SEEKGO_IMAGE_TAGS=0.9.0 latest' refs/tags/v0.9.0 "$sha" 79
+
+git -C "$repo" tag v0.10.0
+expect_names 'SEEKGO_KIND=tag
+SEEKGO_VERSION=0.10.0
+SEEKGO_APK_VERSION=0.10.0
+SEEKGO_RELEASE_TAG=v0.10.0
+SEEKGO_IMAGE_TAGS=0.10.0 latest' refs/tags/v0.10.0 "$sha" 79
+
+# Lower tags once v0.10.0 exists: no latest.
+expect_names 'SEEKGO_KIND=tag
+SEEKGO_VERSION=0.9.0
+SEEKGO_APK_VERSION=0.9.0
+SEEKGO_RELEASE_TAG=v0.9.0
+SEEKGO_IMAGE_TAGS=0.9.0' refs/tags/v0.9.0 "$sha" 79
+
+expect_names 'SEEKGO_KIND=tag
+SEEKGO_VERSION=0.1.1
+SEEKGO_APK_VERSION=0.1.1
+SEEKGO_RELEASE_TAG=v0.1.1
+SEEKGO_IMAGE_TAGS=0.1.1' refs/tags/v0.1.1 "$sha" 79
+
+expect_names 'SEEKGO_KIND=tag
+SEEKGO_VERSION=1.2.3
+SEEKGO_APK_VERSION=1.2.3
+SEEKGO_RELEASE_TAG=v1.2.3
+SEEKGO_IMAGE_TAGS=1.2.3 latest' refs/tags/v1.2.3 "$sha" 78
 
 expect_names 'SEEKGO_KIND=tag
 SEEKGO_VERSION=10.20.30
@@ -230,6 +275,17 @@ if grep -q -e '^Seekgo 1.2.3\.$' -e '^## 1\.2\.3$' "$tmp/notes-tag.md"; then fai
 # The entry comes in as it is: @BASE@ in it is not a place for the release's address.
 grep -q 'and @BASE@\.$' "$tmp/notes-tag.md" || fail "the entry was changed by the notes' own substitutions"
 echo "$out" | grep '^gh release create' | grep -q -- '--title Seekgo 1.2.3 ' || fail "the title of the tag's release"
+
+# A lower tag (image tags without latest) publishes with --latest=false.
+rm -f "$dist/SHA256SUMS"
+out=$(publish tag v1.2.2 1.2.2 1.2.2) || fail "publishing a lower tag failed"
+echo "$out" | grep -q '^gh release create v1.2.2 ' || fail "the lower tag path does not create the release v1.2.2"
+echo "$out" | grep '^gh release create' | grep -q -- '--verify-tag' || fail "the lower tag path does not verify the tag"
+echo "$out" | grep '^gh release create' | grep -q -- '--latest=false' || fail "the lower tag path does not pass --latest=false"
+if echo "$out" | grep '^gh release create' | grep -q -- '--latest '; then
+	fail "the lower tag path marked the release latest"
+fi
+grep -q 'SEEKGO_IMAGE=ghcr.io/gureetk/seekgo:1.2.2 ' "$tmp/notes-tag.md" || fail "the lower tag notes do not name the image"
 
 # The dev path: the same steps, other names. It does not read the changelog.
 rm -f "$dist/SHA256SUMS"
