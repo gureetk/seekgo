@@ -39,9 +39,6 @@ title = "%s · Seekgo"
 	if _, err := c.T("missing"); err == nil {
 		t.Error("missing key: no error")
 	}
-	if got := strings.Join(c.Keys(), ","); got != "home.placeholder,results.title,top" {
-		t.Errorf("Keys = %s", got)
-	}
 }
 
 func TestLoadRejectsNonStrings(t *testing.T) {
@@ -62,7 +59,7 @@ func TestEmbeddedEnglish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Keys()) == 0 {
+	if len(c.msgs) == 0 {
 		t.Fatal("English catalog is empty")
 	}
 }

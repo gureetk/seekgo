@@ -13,12 +13,6 @@ import (
 	"github.com/gureetk/seekgo/internal/engine"
 )
 
-// Cache defaults, as in the config.
-const (
-	DefaultCacheTTL     = 10 * time.Minute
-	DefaultCacheEntries = 500
-)
-
 // Key identifies a search for the cache: the query, category, page,
 // safe-search, language, region and engine set.
 type Key string

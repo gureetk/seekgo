@@ -8,7 +8,6 @@ package i18n
 import (
 	"fmt"
 	"io/fs"
-	"sort"
 
 	"github.com/BurntSushi/toml"
 )
@@ -77,20 +76,4 @@ func (c *Catalog) T(key string, args ...any) (string, error) {
 		return fmt.Sprintf(msg, args...), nil
 	}
 	return msg, nil
-}
-
-// Has reports whether key has a message.
-func (c *Catalog) Has(key string) bool {
-	_, ok := c.msgs[key]
-	return ok
-}
-
-// Keys returns every key, sorted.
-func (c *Catalog) Keys() []string {
-	keys := make([]string, 0, len(c.msgs))
-	for k := range c.msgs {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

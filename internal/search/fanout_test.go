@@ -67,28 +67,12 @@ func TestFanOutTimeout(t *testing.T) {
 }
 
 func TestFanOutOverallDeadline(t *testing.T) {
-	// Each engine may take 5 s, but the search as a whole has 300 ms.
-	fast := enginetest.New(t, "fast", enginetest.Results("https://a.example/"))
+	// The context's own deadline bounds the search.
 	slow := enginetest.New(t, "slow", enginetest.Slow(5*time.Second, enginetest.NoResults()))
-	f := fanOut(t, 5*time.Second)
-	f.Deadline = 300 * time.Millisecond
-	start := time.Now()
-	r := f.Search(context.Background(), []engine.Engine{slow, fast}, q)
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("the search took %s", took)
-	}
-	if got := unresponsive(r); got != "slow=timeout" {
-		t.Errorf("unresponsive: %s", got)
-	}
-	if runByID(t, r, "fast").Outcome != engine.OK {
-		t.Errorf("fast: %+v", runByID(t, r, "fast"))
-	}
-
-	// The context's own deadline counts too.
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
-	start = time.Now()
-	r = fanOut(t, 5*time.Second).Search(ctx, []engine.Engine{slow}, q)
+	start := time.Now()
+	r := fanOut(t, 5*time.Second).Search(ctx, []engine.Engine{slow}, q)
 	if took := time.Since(start); took > 2*time.Second || unresponsive(r) != "slow=timeout" {
 		t.Errorf("took %s, unresponsive %s", took, unresponsive(r))
 	}

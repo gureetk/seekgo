@@ -23,10 +23,6 @@ const DefaultTimeout = 4 * time.Second
 type FanOut struct {
 	// Timeout is each engine's own timeout. 0 means DefaultTimeout.
 	Timeout time.Duration
-	// Deadline is the overall deadline of one search, counted from its
-	// start, on top of any deadline the context has. 0 means Timeout:
-	// the engines run in parallel, so none needs longer.
-	Deadline time.Duration
 	// Client returns the netx client an engine uses, by engine ID. Nil
 	// passes a nil client.
 	Client func(id string) netx.Client
@@ -92,11 +88,7 @@ func (f *FanOut) timeout() time.Duration {
 // given up as a Timeout, even one that ignores its context.
 func (f *FanOut) Search(ctx context.Context, engines []engine.Engine, q engine.Query) *Response {
 	start := time.Now()
-	deadline := f.Deadline
-	if deadline <= 0 {
-		deadline = f.timeout()
-	}
-	ctx, cancel := context.WithTimeout(ctx, deadline)
+	ctx, cancel := context.WithTimeout(ctx, f.timeout())
 	defer cancel()
 
 	resp := &Response{Runs: make([]Run, len(engines))}

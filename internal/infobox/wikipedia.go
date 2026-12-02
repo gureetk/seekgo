@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -59,8 +58,6 @@ var ErrWikipediaSuspended = errors.New("infobox: wikipedia: not asked again yet 
 // It is not a failure of Wikipedia: nothing was sent and nothing is
 // suspended.
 var ErrWikipediaLimited = errors.New("infobox: wikipedia: held back by the rate limit")
-
-var langRE = regexp.MustCompile(`^[a-z]{2,3}$`)
 
 // TopicLike reports whether query may be sent to Wikipedia: one to five
 // short words, at most 80 characters, with at least one letter and none of
@@ -125,9 +122,6 @@ type WikipediaOptions struct {
 	Contact string
 	// Version is Seekgo's version, for the User-Agent.
 	Version string
-	// Lang is the language of the Wikipedia that is asked, a two or three
-	// letter code. Empty means en.
-	Lang string
 
 	// Allow, if set, is asked before each pair of requests that is really
 	// sent, never for an answer from the cache. When it says no, the
@@ -147,7 +141,6 @@ type WikipediaOptions struct {
 type WikipediaClient struct {
 	client  netx.Client
 	ua      string
-	lang    string
 	host    string
 	timeout time.Duration
 	backoff time.Duration
@@ -180,18 +173,10 @@ func NewWikipediaClient(opts WikipediaOptions) (*WikipediaClient, error) {
 	case utf8.RuneCountInString(contact) > maxContactLen:
 		return nil, fmt.Errorf("infobox: wikipedia: the contact is longer than %d characters", maxContactLen)
 	}
-	lang := opts.Lang
-	if lang == "" {
-		lang = "en"
-	}
-	if !langRE.MatchString(lang) {
-		return nil, fmt.Errorf("infobox: wikipedia: language %q: want a two or three letter code", lang)
-	}
 	w := &WikipediaClient{
 		client:  opts.Client,
 		ua:      "Seekgo/" + cleanVersion(opts.Version) + " (" + contact + ")",
-		lang:    lang,
-		host:    lang + ".wikipedia.org",
+		host:    "en.wikipedia.org",
 		timeout: opts.Timeout,
 		backoff: opts.Backoff,
 		now:     opts.Now,
@@ -251,7 +236,7 @@ func (w *WikipediaClient) Lookup(ctx context.Context, query string) (*Box, error
 	if !TopicLike(query) {
 		return nil, nil
 	}
-	key := search.Key(w.lang + "\x00" + strings.ToLower(strings.Join(strings.Fields(query), " ")))
+	key := search.Key(strings.ToLower(strings.Join(strings.Fields(query), " ")))
 	if r, ok := w.cache.Get(key); ok {
 		return r.box, nil
 	}
