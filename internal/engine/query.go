@@ -7,8 +7,8 @@
 // code from its home page. This package never imports those sub-packages.
 //
 // The package holds the Engine interface (engine.go), the Query type
-// (this file), the Result type, the typed errors and the outcome of one
-// engine's part of a search (errors.go), and the Registry.
+// (this file), the Result type, and the typed errors and outcome of one
+// engine's part of a search (errors.go).
 package engine
 
 import "errors"

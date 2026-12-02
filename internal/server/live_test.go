@@ -26,6 +26,7 @@ import (
 // its error, and records the queries it was asked.
 type staticEngine struct {
 	id, name string
+	cats     []engine.Category
 	// maxPage is the last web page it serves; 0 means no limit.
 	maxPage int
 	results []engine.Result
@@ -42,7 +43,11 @@ func (e *staticEngine) Info() engine.Info {
 	if n := e.infoCalls.Add(1); e.panicFrom > 0 && n >= e.panicFrom {
 		panic("staticEngine: Info panics")
 	}
-	i := engine.Info{ID: e.id, Name: e.name, Categories: []engine.Category{engine.Web}}
+	cats := e.cats
+	if cats == nil {
+		cats = []engine.Category{engine.Web}
+	}
+	i := engine.Info{ID: e.id, Name: e.name, Categories: cats}
 	if e.maxPage > 0 {
 		i.MaxPage = map[engine.Category]int{engine.Web: e.maxPage}
 	}
@@ -67,9 +72,9 @@ func (e *staticEngine) queries() []engine.Query {
 func useEngines(t *testing.T, s *Server, engines ...engine.Engine) {
 	t.Helper()
 	s.engines.close()
-	es := &engineSet{registry: engine.NewRegistry(), clients: map[string]netx.Client{}}
+	es := &engineSet{byID: map[string]engine.Engine{}, clients: map[string]netx.Client{}}
 	for _, e := range engines {
-		if err := es.registry.Register(e); err != nil {
+		if err := es.add(e); err != nil {
 			t.Fatal(err)
 		}
 		id := safeInfo(e).ID
@@ -336,10 +341,13 @@ func TestBuildEngines(t *testing.T) {
 	// The config names four engines, and this build has all four, in
 	// search.order.
 	want := []string{"brave", "bing", "duckduckgo", "mojeek"}
-	if !reflect.DeepEqual(es.order, want) || !reflect.DeepEqual(es.registry.IDs(), want) {
-		t.Errorf("order %v, registry %v", es.order, es.registry.IDs())
+	if !reflect.DeepEqual(es.order, want) || len(es.byID) != len(want) {
+		t.Errorf("order %v, byID len %d", es.order, len(es.byID))
 	}
 	for _, id := range want {
+		if _, ok := es.byID[id]; !ok {
+			t.Errorf("%s missing from byID", id)
+		}
 		if c, ok := es.client(id).(*netx.Plain); !ok || c == nil {
 			t.Errorf("%s client %v", id, c)
 		}
@@ -380,6 +388,46 @@ func TestBuildEngines(t *testing.T) {
 	es5.close()
 }
 
+func TestSelectEngines(t *testing.T) {
+	es := &engineSet{byID: map[string]engine.Engine{}}
+	both := []engine.Category{engine.Web, engine.Images}
+	for _, e := range []*staticEngine{
+		{id: "bing", cats: both},
+		{id: "duckduckgo", cats: []engine.Category{engine.Web}},
+		{id: "brave", cats: both},
+	} {
+		if err := es.add(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := es.add(&staticEngine{id: "bing"}); err == nil {
+		t.Error("registered bing twice")
+	}
+	if err := es.add(&staticEngine{}); err == nil {
+		t.Error("registered an empty ID")
+	}
+	if e, ok := es.byID["brave"]; !ok || e.Info().ID != "brave" {
+		t.Error("byID[brave]")
+	}
+	if _, ok := es.byID["mojeek"]; ok {
+		t.Error("byID[mojeek] found one")
+	}
+	ids := func(es []engine.Engine) string {
+		var s []string
+		for _, e := range es {
+			s = append(s, e.Info().ID)
+		}
+		return strings.Join(s, ",")
+	}
+	order := []string{"brave", "mojeek", "bing", "duckduckgo", "brave"}
+	if got := ids(selectEngines(es.byID, "", order)); got != "brave,bing,duckduckgo" {
+		t.Errorf("selectEngines(web) = %s", got)
+	}
+	if got := ids(selectEngines(es.byID, engine.Images, order)); got != "brave,bing" {
+		t.Errorf("selectEngines(images) = %s", got)
+	}
+}
+
 // warmEngine records Warm and its stop.
 type warmEngine struct {
 	staticEngine
@@ -398,8 +446,8 @@ func (e *warmEngine) Warm(c netx.Client, log *slog.Logger) func() {
 // warm.
 func TestWarmEngines(t *testing.T) {
 	w := &warmEngine{staticEngine: staticEngine{id: "w", name: "W"}}
-	es := &engineSet{registry: engine.NewRegistry(), clients: map[string]netx.Client{}}
-	if err := es.registry.Register(w); err != nil {
+	es := &engineSet{byID: map[string]engine.Engine{}, clients: map[string]netx.Client{}}
+	if err := es.add(w); err != nil {
 		t.Fatal(err)
 	}
 	c, err := netx.NewPlain(netx.Options{})

@@ -84,7 +84,7 @@ func (s *Server) handlePreferencesPost(w http.ResponseWriter, r *http.Request) {
 // engineKinds names the kinds of search an engine serves, from the
 // catalog.
 func (s *Server) engineKinds(id string) string {
-	e, ok := s.engines.registry.Get(id)
+	e, ok := s.engines.byID[id]
 	if !ok {
 		return ""
 	}

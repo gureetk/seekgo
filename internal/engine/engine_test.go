@@ -13,20 +13,6 @@ import (
 	"github.com/gureetk/seekgo/internal/netx"
 )
 
-// stub is an Engine that returns fixed results.
-type stub struct {
-	info    Info
-	results []Result
-	err     error
-}
-
-func (s stub) Info() Info { return s.info }
-func (s stub) Search(context.Context, netx.Client, Query) ([]Result, error) {
-	return s.results, s.err
-}
-
-var _ Engine = stub{}
-
 func TestInfoServes(t *testing.T) {
 	web := Info{ID: "bing", Categories: []Category{Web, Images}, MaxPage: map[Category]int{Web: 1}}
 	for _, c := range []struct {
@@ -130,48 +116,5 @@ func TestParseErrorKeepsTheStart(t *testing.T) {
 	}
 	if !strings.Contains(short.Error(), "brave") || !strings.Contains(short.Error(), "r (3 bytes kept)") {
 		t.Errorf("Error() = %s", short.Error())
-	}
-}
-
-func TestRegistry(t *testing.T) {
-	r := NewRegistry()
-	both := []Category{Web, Images}
-	for _, e := range []stub{
-		{info: Info{ID: "bing", Categories: both}},
-		{info: Info{ID: "duckduckgo", Categories: []Category{Web}}},
-		{info: Info{ID: "brave", Categories: both}},
-	} {
-		if err := r.Register(e); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := r.Register(stub{info: Info{ID: "bing"}}); err == nil {
-		t.Error("registered bing twice")
-	}
-	if err := r.Register(stub{}); err == nil {
-		t.Error("registered an empty ID")
-	}
-	if got := strings.Join(r.IDs(), ","); got != "bing,duckduckgo,brave" {
-		t.Errorf("IDs() = %s", got)
-	}
-	if e, ok := r.Get("brave"); !ok || e.Info().ID != "brave" {
-		t.Error("Get(brave)")
-	}
-	if _, ok := r.Get("mojeek"); ok {
-		t.Error("Get(mojeek) found one")
-	}
-	ids := func(es []Engine) string {
-		var s []string
-		for _, e := range es {
-			s = append(s, e.Info().ID)
-		}
-		return strings.Join(s, ",")
-	}
-	order := []string{"brave", "mojeek", "bing", "duckduckgo", "brave"}
-	if got := ids(r.Select("", order)); got != "brave,bing,duckduckgo" {
-		t.Errorf("Select(web) = %s", got)
-	}
-	if got := ids(r.Select(Images, order)); got != "brave,bing" {
-		t.Errorf("Select(images) = %s", got)
 	}
 }
