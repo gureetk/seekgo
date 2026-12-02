@@ -713,8 +713,12 @@ func (c *Config) Effective() ([]byte, error) {
 	if cp.API.Key != "" {
 		cp.API.Key = "<redacted>"
 	}
-	if u, err := netx.ParseProxy(cp.Outbound.Proxy); err == nil && u != nil {
-		cp.Outbound.Proxy = u.Redacted()
+	if cp.Outbound.Proxy != "" {
+		if u, err := netx.ParseProxy(cp.Outbound.Proxy); err == nil {
+			cp.Outbound.Proxy = u.Redacted()
+		} else {
+			cp.Outbound.Proxy = "<redacted>"
+		}
 	}
 	var buf bytes.Buffer
 	if err := toml.NewEncoder(&buf).Encode(cp); err != nil {

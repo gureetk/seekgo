@@ -456,6 +456,34 @@ func TestParseProxy(t *testing.T) {
 	}
 }
 
+func TestParseProxyHidesPassword(t *testing.T) {
+	const pw = "Zq7SecretPw"
+	cases := []string{
+		"http://user:" + pw,
+		"user:" + pw + "@host:80",
+		"http//user:" + pw + "@host:80",
+		"socks5://user:" + pw + "@host:" + pw,
+		"http://user:" + pw + "@host:badport",
+		"http://user:Zq7Se%zzcretPw@host:80",
+		"ftp://user:" + pw + "@host",
+		"http://user:" + pw + "@",
+	}
+	for _, in := range cases {
+		t.Run(in, func(t *testing.T) {
+			_, err := ParseProxy(in)
+			if err == nil {
+				t.Fatalf("ParseProxy(%q) succeeded, want error", in)
+			}
+			msg := err.Error()
+			for i := 0; i+4 <= len(pw); i++ {
+				if sub := pw[i : i+4]; strings.Contains(msg, sub) {
+					t.Errorf("error %q holds password fragment %q", msg, sub)
+				}
+			}
+		})
+	}
+}
+
 func TestForceIPv4(t *testing.T) {
 	d := newBaseDialer(true)
 	for in, want := range map[string]string{"tcp": "tcp4", "tcp6": "tcp4", "udp": "udp4", "tcp4": "tcp4", "unix": "unix"} {
