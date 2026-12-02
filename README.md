@@ -284,6 +284,10 @@ Environment variables override the file, and `-listen` overrides both:
 | `SEEKGO_API_KEY` | `api.key` |
 | `SEEKGO_INFOBOX_WIKIPEDIA_CONTACT` | `infobox.wikipedia_contact` |
 
+An empty environment variable counts as unset, so `SEEKGO_IMGPROXY_CACHE_DIR=`
+does not switch the disk cache off; set `cache_dir = ""` in the config file
+instead.
+
 Proxied thumbnails are cached on disk in the `img` subdirectory of
 `imgproxy.cache_dir` (default `/var/cache/seekgo`) for 7 days, up to 200 MB,
 oldest first out. If that directory cannot be written, Seekgo logs a warning
@@ -551,7 +555,9 @@ entries further left are the client's to write, and are not believed.
 An entry may carry a port, as some proxies write it (`203.0.113.7:4711`,
 `[2001:db8::1]:4711`); the port is dropped.
 `X-Forwarded-For` from a peer that is not trusted is ignored, with one
-warning in the log for each start. No visitor's address is ever logged.
+warning in the log for each start; when that peer's address is loopback or
+private, that warning names the peer (on a home network, that can be a
+visitor). No other visitor's address is ever logged.
 
 ## Preferences
 

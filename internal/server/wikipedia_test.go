@@ -17,6 +17,7 @@ import (
 	"github.com/gureetk/seekgo/internal/config"
 	"github.com/gureetk/seekgo/internal/engine"
 	"github.com/gureetk/seekgo/internal/engine/enginetest"
+	"github.com/gureetk/seekgo/internal/health"
 	ibox "github.com/gureetk/seekgo/internal/infobox"
 	"github.com/gureetk/seekgo/internal/netx"
 )
@@ -467,5 +468,83 @@ func TestWikipediaConfigErrorsStopTheServer(t *testing.T) {
 	cfg.Infobox.WikipediaContact = ""
 	if w, err := newWikipedia(cfg, "test"); err != nil || w != nil {
 		t.Errorf("with no contact: %v, %v; want nothing", w, err)
+	}
+}
+
+func TestWikipediaWaitsForSearchSlot(t *testing.T) {
+	// Busy server (no concurrent search slot free): neither HTML nor JSON asks Wikipedia.
+	c := newWikiClient(t)
+	s := wikiServer(t, c, true, func(cfg *config.Config) { cfg.Limits.Concurrent = 1 })
+	s.limits.slotWait = 20 * time.Millisecond
+	release, err := s.takeSlot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := get(t, s.Handler(), "/search?q=example+lighthouse", nil); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("busy HTML status %d, want 503", w.Code)
+	}
+	if w := get(t, s.Handler(), "/search?format=json&q=example+lighthouse", nil); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("busy JSON status %d, want 503", w.Code)
+	}
+	if reqs := c.requests(); len(reqs) != 0 {
+		t.Errorf("Wikipedia asked while server was busy: %v", reqs)
+	}
+	release()
+
+	// Populate the search cache without asking Wikipedia (via preferences
+	// infobox=off), then occupy the concurrency slot: a cached search still
+	// passes searchSlot and asks Wikipedia.
+	if w := get(t, s.Handler(), "/search?q=example+lighthouse", func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: prefsCookie, Value: "v=1&infobox=off"})
+	}); w.Code != http.StatusOK {
+		t.Fatalf("cache fill status %d", w.Code)
+	}
+	if reqs := c.requests(); len(reqs) != 0 {
+		t.Fatalf("Wikipedia asked with infobox=off: %v", reqs)
+	}
+	release, err = s.takeSlot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if body := searchBody(t, s, "example lighthouse", ""); !strings.Contains(body, "<h2>Example Lighthouse</h2>") {
+		t.Error("cached search did not get its Wikipedia box")
+	}
+	if n := len(c.requests()); n != 2 {
+		t.Errorf("cached search made %d Wikipedia requests, want 2", n)
+	}
+
+	// No engines enabled: neither HTML nor JSON asks Wikipedia.
+	c2 := newWikiClient(t)
+	s2 := wikiServer(t, c2, true, nil)
+	useEngines(t, s2)
+	if w := get(t, s2.Handler(), "/search?q=example+lighthouse", nil); w.Code != http.StatusBadGateway {
+		t.Errorf("no-engines HTML status %d, want 502", w.Code)
+	}
+	if w := get(t, s2.Handler(), "/search?format=json&q=example+lighthouse", nil); w.Code != http.StatusBadGateway {
+		t.Errorf("no-engines JSON status %d, want 502", w.Code)
+	}
+	if reqs := c2.requests(); len(reqs) != 0 {
+		t.Errorf("Wikipedia asked with no engines enabled: %v", reqs)
+	}
+
+	// Every engine suspended (no engine left to ask): Wikipedia is not asked,
+	// while the local calculator box still works for JSON.
+	c3 := newWikiClient(t)
+	s3 := wikiServer(t, c3, true, nil)
+	s3.health.Record(1, []health.Report{{Engine: "bing", Outcome: engine.Captcha}})
+	if w := get(t, s3.Handler(), "/search?q=example+lighthouse", nil); w.Code != http.StatusBadGateway {
+		t.Errorf("suspended HTML status %d, want 502", w.Code)
+	}
+	if w := get(t, s3.Handler(), "/search?format=json&q=example+lighthouse", nil); w.Code != http.StatusOK {
+		t.Errorf("suspended JSON status %d, want 200", w.Code)
+	}
+	if reqs := c3.requests(); len(reqs) != 0 {
+		t.Errorf("Wikipedia asked with all engines suspended: %v", reqs)
+	}
+	var calc jsonResponse
+	getJSON(t, s3.Handler(), "/search?format=json&q=2%2B2", &calc)
+	if len(calc.Infoboxes) != 1 || calc.Infoboxes[0].Engine != "calculator" {
+		t.Errorf("local calculator box missing when engines suspended: %+v", calc.Infoboxes)
 	}
 }

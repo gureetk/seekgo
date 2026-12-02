@@ -196,6 +196,9 @@ type searchRun struct {
 	// leftOut are the engines left out before the fan-out, with the
 	// reason. They belong to this request and are never cached.
 	leftOut []search.Unresponsive
+	// infobox waits for the infobox lookup started once the search had a
+	// place, or returns a local box.
+	infobox func() *infobox
 }
 
 // unresponsive lists the engines left out and those that gave no
@@ -259,6 +262,9 @@ func (s *Server) runSearch(ctx context.Context, q engine.Query, opts searchOptio
 	}
 	if len(asked) == 0 {
 		run.res = &search.Results{Query: q}
+		if box := s.localInfobox(q, opts); box != nil {
+			run.infobox = func() *infobox { return box }
+		}
 		return run, nil
 	}
 	release, err := s.searchSlot(ctx, ids, q)
@@ -266,6 +272,7 @@ func (s *Server) runSearch(ctx context.Context, q engine.Query, opts searchOptio
 		return nil, err
 	}
 	defer release()
+	run.infobox = s.startInfobox(ctx, q, opts)
 	start := time.Now()
 	res, shared, err := s.searcher.Search(ctx, asked, q)
 	if err != nil {
@@ -292,7 +299,6 @@ func (s *Server) searchSlot(ctx context.Context, ids []string, q engine.Query) (
 // image result's thumbnail is signed for the image proxy here; one the
 // proxy would not fetch is left without, and the page drops it.
 func (s *Server) liveSearch(ctx context.Context, q engine.Query, opts searchOptions) (webPage, error) {
-	wait := s.startInfobox(ctx, q, opts)
 	run, err := s.runSearch(ctx, q, opts)
 	if err != nil {
 		return webPage{}, err
@@ -323,7 +329,9 @@ func (s *Server) liveSearch(ctx context.Context, q engine.Query, opts searchOpti
 	if len(page.Results) > 0 {
 		page.Last = lastPage(run.engines, q)
 	}
-	page.Infobox = wait()
+	if run.infobox != nil {
+		page.Infobox = run.infobox()
+	}
 	return page, nil
 }
 
