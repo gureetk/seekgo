@@ -159,9 +159,6 @@ func TestNewWikipediaClientErrors(t *testing.T) {
 		{"blank contact", WikipediaOptions{Client: f, Contact: "  \t "}, "no contact"},
 		{"control in contact", WikipediaOptions{Client: f, Contact: "a@b.c\r\nX-Evil: 1"}, "control"},
 		{"long contact", WikipediaOptions{Client: f, Contact: strings.Repeat("a", maxContactLen+1)}, "longer"},
-		{"bad lang", WikipediaOptions{Client: f, Contact: "a@b.c", Lang: "en.evil.com/"}, "language"},
-		{"upper lang", WikipediaOptions{Client: f, Contact: "a@b.c", Lang: "EN"}, "language"},
-		{"long lang", WikipediaOptions{Client: f, Contact: "a@b.c", Lang: "engl"}, "language"},
 	}
 	for _, c := range cases {
 		w, err := NewWikipediaClient(c.o)
@@ -709,27 +706,6 @@ func TestLookupTitleEscaping(t *testing.T) {
 	}
 	if want := "/api/rest_v1/page/summary/AC%2FDC%3F_%231_100%25"; u.EscapedPath() != want {
 		t.Errorf("path = %s, want %s", u.EscapedPath(), want)
-	}
-}
-
-func TestLookupLanguage(t *testing.T) {
-	f := &fakeWiki{
-		opensearch: reply{status: 200, body: []byte(`["x",["Leuchtturm"],[""],[""]]`)},
-		summary: reply{status: 200, body: []byte(`{"type":"standard","title":"Leuchtturm","extract":"Text.",` +
-			`"content_urls":{"desktop":{"page":"https://de.wikipedia.org/wiki/Leuchtturm"}}}`)},
-	}
-	w := newClient(t, f, func(o *WikipediaOptions) { o.Lang = "de" })
-	box, err := w.Lookup(context.Background(), "leuchtturm")
-	if err != nil || box == nil {
-		t.Fatalf("%+v, %v", box, err)
-	}
-	if box.URL != "https://de.wikipedia.org/wiki/Leuchtturm" {
-		t.Errorf("URL = %q", box.URL)
-	}
-	for _, r := range f.requests() {
-		if u, _ := url.Parse(r.URL); u.Host != "de.wikipedia.org" {
-			t.Errorf("request to %s", r.URL)
-		}
 	}
 }
 

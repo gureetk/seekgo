@@ -155,9 +155,6 @@ func TestEncodedBlocks(t *testing.T) {
 	if again := run(t, Options{}, nil, Page{Name: "again", Body: b})[0]; again != out {
 		t.Errorf("a second scrub changed the page:\n%s\n%s", out, again)
 	}
-	if n := EncodedBlocks(b); n != 4 {
-		t.Errorf("EncodedBlocks(page) = %d, want 4", n)
-	}
 }
 
 // Rule 17 for a block that goes on inside a longer run, from the M15 brief

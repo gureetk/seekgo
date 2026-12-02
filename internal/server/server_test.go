@@ -158,7 +158,7 @@ func TestTemplateMessagesExist(t *testing.T) {
 		}
 		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
 			seen++
-			if !s.cat.Has(m[1]) {
+			if _, err := s.cat.T(m[1]); err != nil {
 				t.Errorf("%s uses %q, which en.toml lacks", f, m[1])
 			}
 		}

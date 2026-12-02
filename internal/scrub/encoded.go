@@ -177,7 +177,3 @@ func scrubBlocks(body string, blocks []block, scrub func(string) string) (string
 	sb.WriteString(body[last:])
 	return sb.String(), len(blocks), len(rs)
 }
-
-// EncodedBlocks returns the number of base64 blocks in body that decode to
-// JSON.
-func EncodedBlocks(body []byte) int { return len(findBlocks(string(body))) }
