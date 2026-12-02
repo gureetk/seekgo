@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Limits of every request.
@@ -24,6 +25,8 @@ const (
 	// MaxBodySize is the largest body a response may have, after
 	// decompression.
 	MaxBodySize = 2 << 20
+	// DefaultHandshakeTimeout bounds one whole engine handshake.
+	DefaultHandshakeTimeout = 30 * time.Second
 )
 
 // DefaultUserAgent is the client's User-Agent: a current Firefox on
@@ -37,6 +40,10 @@ const DefaultUserAgent = "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/201001
 var (
 	ErrTooManyRedirects = errors.New("netx: stopped after too many redirects")
 	ErrBodyTooLarge     = errors.New("netx: response body exceeds the size cap")
+	// ErrChallengeFailed is returned, wrapped, when an engine's challenge
+	// solver cannot solve a challenge within its cap. The engine layer
+	// classifies it as a captcha so health suspends the engine.
+	ErrChallengeFailed = errors.New("netx: challenge not solved")
 )
 
 // Request is one outbound request. The zero Method means GET.

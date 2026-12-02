@@ -59,13 +59,11 @@ func VerifyRequest(payload string) (*netx.Request, error) {
 	}, nil
 }
 
-// Solver is Mojeek's netx.Solver.
+// Solver runs Mojeek's ALTCHA challenge handshake.
 type Solver struct {
 	// Now is the clock for the token's expiry; nil means time.Now.
 	Now func() time.Time
 }
-
-var _ netx.Solver = Solver{}
 
 // Challenged reports Mojeek's challenge in place of a results page: the
 // ALTCHA widget or a link to /captcha/, on a page without a results list.
@@ -80,48 +78,48 @@ func (Solver) Challenged(resp *netx.Response) bool {
 
 // Solve runs the whole handshake through c. Every failure wraps
 // netx.ErrChallengeFailed.
-func (s Solver) Solve(ctx context.Context, c netx.Client) (netx.Token, error) {
+func (s Solver) Solve(ctx context.Context, c netx.Client) (Token, error) {
 	resp, err := c.Do(ctx, ChallengeRequest())
 	if err != nil {
-		return netx.Token{}, fmt.Errorf("mojeek: challenge: %w: %w", netx.ErrChallengeFailed, err)
+		return Token{}, fmt.Errorf("mojeek: challenge: %w: %w", netx.ErrChallengeFailed, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return netx.Token{}, challengeError("challenge answered HTTP %d", resp.StatusCode)
+		return Token{}, challengeError("challenge answered HTTP %d", resp.StatusCode)
 	}
 	ch, err := ParseChallenge(resp.Body)
 	if err != nil {
-		return netx.Token{}, err
+		return Token{}, err
 	}
 	start := time.Now()
 	sol, err := Solve(ctx, ch)
 	if err != nil {
-		return netx.Token{}, err
+		return Token{}, err
 	}
 	// The widget reports its solving time; SearXNG sends 100 to 200 ms.
 	took := max(int(time.Since(start).Milliseconds()), 100+rand.IntN(101))
 	payload, err := VerifyPayload(ch, sol, took)
 	if err != nil {
-		return netx.Token{}, err
+		return Token{}, err
 	}
 	req, err := VerifyRequest(payload)
 	if err != nil {
-		return netx.Token{}, challengeError("verify request: %v", err)
+		return Token{}, challengeError("verify request: %v", err)
 	}
 	resp, err = c.Do(ctx, req)
 	if err != nil {
-		return netx.Token{}, fmt.Errorf("mojeek: verify: %w: %w", netx.ErrChallengeFailed, err)
+		return Token{}, fmt.Errorf("mojeek: verify: %w: %w", netx.ErrChallengeFailed, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return netx.Token{}, challengeError("verify answered HTTP %d", resp.StatusCode)
+		return Token{}, challengeError("verify answered HTTP %d", resp.StatusCode)
 	}
 	if err := ParseVerify(resp.Body); err != nil {
-		return netx.Token{}, err
+		return Token{}, err
 	}
 	return s.token(resp)
 }
 
 // token reads the TokenCookie that the verify answer sets.
-func (s Solver) token(resp *netx.Response) (netx.Token, error) {
+func (s Solver) token(resp *netx.Response) (Token, error) {
 	now := time.Now
 	if s.Now != nil {
 		now = s.Now
@@ -146,7 +144,7 @@ func (s Solver) token(resp *netx.Response) (netx.Token, error) {
 		case !ck.Expires.IsZero():
 			life = min(max(ck.Expires.Sub(t), MinTokenLife), MaxTokenLife)
 		}
-		return netx.Token{Cookies: map[string]string{TokenCookie: ck.Value}, Expires: t.Add(life)}, nil
+		return Token{Cookies: map[string]string{TokenCookie: ck.Value}, Expires: t.Add(life)}, nil
 	}
-	return netx.Token{}, challengeError("verify set no %s cookie", TokenCookie)
+	return Token{}, challengeError("verify set no %s cookie", TokenCookie)
 }

@@ -522,40 +522,6 @@ func TestCookieHeader(t *testing.T) {
 	}
 }
 
-func TestTokenStore(t *testing.T) {
-	s := NewTokenStore()
-	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
-
-	if _, ok := s.Get("mojeek"); ok {
-		t.Fatal("empty store returned a token")
-	}
-	cookies := map[string]string{"chllg": "tok"}
-	s.Set("mojeek", Token{Cookies: cookies, Expires: now.Add(time.Hour)})
-	cookies["chllg"] = "changed"
-	tok, ok := s.Get("mojeek")
-	if !ok || tok.Cookies["chllg"] != "tok" {
-		t.Fatalf("got %v %v", tok, ok)
-	}
-	tok.Cookies["chllg"] = "changed"
-	if tok, _ := s.Get("mojeek"); tok.Cookies["chllg"] != "tok" {
-		t.Error("Get returned the stored map")
-	}
-
-	now = now.Add(time.Hour)
-	if _, ok := s.Get("mojeek"); ok {
-		t.Error("expired token returned")
-	}
-	s.Set("mojeek", Token{Cookies: cookies, Expires: now.Add(time.Hour)})
-	s.Delete("mojeek")
-	if _, ok := s.Get("mojeek"); ok {
-		t.Error("deleted token returned")
-	}
-	if (Token{Expires: now.Add(time.Hour)}).Valid(now) {
-		t.Error("token with no cookies is valid")
-	}
-}
-
 // A compressed page that never stops growing is cut at the cap. The client
 // gives up once it has decoded MaxBodySize bytes: it does not read on, and
 // it allocates a few times the cap, not what the server offers.

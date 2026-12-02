@@ -21,7 +21,7 @@ import (
 // against Mojeek's health; from then on it is netx.ErrChallengeFailed, a
 // captcha.
 type Engine struct {
-	hs *netx.Handshake
+	hs *handshake
 }
 
 // FailuresForCaptcha is how many failed handshakes in a row turn a search
@@ -33,9 +33,9 @@ var (
 	_ engine.Warmer = (*Engine)(nil)
 )
 
-// New returns the Mojeek engine, with an empty token store.
+// New returns the Mojeek engine, with no token yet.
 func New() *Engine {
-	return &Engine{hs: netx.NewHandshake(Name, Solver{}, netx.NewTokenStore())}
+	return &Engine{hs: newHandshake((Solver{}).Solve)}
 }
 
 // Info describes Mojeek.

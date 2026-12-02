@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package netx
+package mojeek
 
 import (
 	"bytes"
@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gureetk/seekgo/internal/netx"
 )
 
 // fakeSolver counts its calls. Each call waits for release (when set) or
@@ -25,9 +27,7 @@ type fakeSolver struct {
 	err     error
 }
 
-func (s *fakeSolver) Challenged(*Response) bool { return false }
-
-func (s *fakeSolver) Solve(ctx context.Context, _ Client) (Token, error) {
+func (s *fakeSolver) solve(ctx context.Context, _ netx.Client) (Token, error) {
 	s.calls.Add(1)
 	if s.release != nil {
 		select {
@@ -49,12 +49,12 @@ func (s *fakeSolver) answer(tok Token, err error) {
 
 type nopClient struct{}
 
-func (nopClient) Do(context.Context, *Request) (*Response, error) {
+func (nopClient) Do(context.Context, *netx.Request) (*netx.Response, error) {
 	return nil, errors.New("no network")
 }
 
 // idle waits until no handshake runs.
-func idle(t *testing.T, h *Handshake) {
+func idle(t *testing.T, h *handshake) {
 	t.Helper()
 	for i := 0; i < 500; i++ {
 		h.mu.Lock()
@@ -68,16 +68,57 @@ func idle(t *testing.T, h *Handshake) {
 	t.Fatal("the handshake never finished")
 }
 
-func token(life time.Duration) Token {
+func makeToken(life time.Duration) Token {
 	return Token{Cookies: map[string]string{"chllg": "t"}, Expires: time.Now().Add(life)}
+}
+
+// Token cloning, expiry, deletion, and empty-cookie validation.
+func TestHandshakeTokenStorage(t *testing.T) {
+	s := &fakeSolver{}
+	h := newHandshake(s.solve)
+	defer h.Close()
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	h.now = func() time.Time { return now }
+
+	if _, ok := h.storedToken(); ok {
+		t.Fatal("empty handshake returned a token")
+	}
+	cookies := map[string]string{"chllg": "tok"}
+	h.mu.Lock()
+	h.setTokenLocked(Token{Cookies: cookies, Expires: now.Add(time.Hour)})
+	h.mu.Unlock()
+	cookies["chllg"] = "changed"
+	tok, ok := h.storedToken()
+	if !ok || tok.Cookies["chllg"] != "tok" {
+		t.Fatalf("got %v %v", tok, ok)
+	}
+	tok.Cookies["chllg"] = "changed"
+	if tok, _ := h.storedToken(); tok.Cookies["chllg"] != "tok" {
+		t.Error("storedToken returned the stored map")
+	}
+
+	now = now.Add(time.Hour)
+	if _, ok := h.storedToken(); ok {
+		t.Error("expired token returned")
+	}
+	h.mu.Lock()
+	h.setTokenLocked(Token{Cookies: cookies, Expires: now.Add(time.Hour)})
+	h.tok, h.hasTok = Token{}, false
+	h.mu.Unlock()
+	if _, ok := h.storedToken(); ok {
+		t.Error("deleted token returned")
+	}
+	if (Token{Expires: now.Add(time.Hour)}).Valid(now) {
+		t.Error("token with no cookies is valid")
+	}
 }
 
 // Searches that find no token answer at once, and one handshake serves
 // them all.
 func TestHandshakeOnceForAll(t *testing.T) {
 	s := &fakeSolver{release: make(chan struct{})}
-	s.answer(token(time.Hour), nil)
-	h := NewHandshake("mojeek", s, NewTokenStore())
+	s.answer(makeToken(time.Hour), nil)
+	h := newHandshake(s.solve)
 	defer h.Close()
 
 	var wg sync.WaitGroup
@@ -111,8 +152,8 @@ func TestHandshakeOnceForAll(t *testing.T) {
 // Start runs the handshake before any search asks.
 func TestHandshakeStart(t *testing.T) {
 	s := &fakeSolver{}
-	s.answer(token(time.Hour), nil)
-	h := NewHandshake("mojeek", s, NewTokenStore())
+	s.answer(makeToken(time.Hour), nil)
+	h := newHandshake(s.solve)
 	defer h.Close()
 	h.Start(nopClient{})
 	idle(t, h)
@@ -125,8 +166,8 @@ func TestHandshakeStart(t *testing.T) {
 // after each failure in a row.
 func TestHandshakeFailureWaits(t *testing.T) {
 	s := &fakeSolver{}
-	s.answer(Token{}, ErrChallengeFailed)
-	h := NewHandshake("mojeek", s, NewTokenStore())
+	s.answer(Token{}, netx.ErrChallengeFailed)
+	h := newHandshake(s.solve)
 	defer h.Close()
 	var mu sync.Mutex
 	now := time.Now()
@@ -135,7 +176,7 @@ func TestHandshakeFailureWaits(t *testing.T) {
 
 	h.Token(nopClient{})
 	idle(t, h)
-	if !errors.Is(h.Err(), ErrChallengeFailed) {
+	if !errors.Is(h.Err(), netx.ErrChallengeFailed) {
 		t.Errorf("Err = %v", h.Err())
 	}
 	h.Token(nopClient{})
@@ -143,20 +184,20 @@ func TestHandshakeFailureWaits(t *testing.T) {
 	if n := s.calls.Load(); n != 1 {
 		t.Fatalf("%d handshakes right after a failure, want 1", n)
 	}
-	advance(HandshakeRetryFirst)
+	advance(handshakeRetryFirst)
 	h.Token(nopClient{})
 	idle(t, h)
 	if n := s.calls.Load(); n != 2 {
 		t.Fatalf("%d handshakes after the first pause, want 2", n)
 	}
-	advance(HandshakeRetryFirst) // the second pause is twice as long
+	advance(handshakeRetryFirst) // the second pause is twice as long
 	h.Token(nopClient{})
 	idle(t, h)
 	if n := s.calls.Load(); n != 2 {
 		t.Fatalf("%d handshakes, want 2: the pause doubles", n)
 	}
-	advance(HandshakeRetryFirst)
-	s.answer(token(time.Hour), nil)
+	advance(handshakeRetryFirst)
+	s.answer(makeToken(time.Hour), nil)
 	h.Token(nopClient{})
 	idle(t, h)
 	if _, ok := h.Token(nopClient{}); !ok || h.Err() != nil {
@@ -164,7 +205,7 @@ func TestHandshakeFailureWaits(t *testing.T) {
 	}
 
 	for n, want := range map[int]time.Duration{1: time.Minute, 2: 2 * time.Minute, 4: 8 * time.Minute, 7: time.Hour, 50: time.Hour} {
-		if got := retryAfter(n, HandshakeRetryFirst, HandshakeRetryCap); got != want {
+		if got := retryAfter(n, handshakeRetryFirst, handshakeRetryCap); got != want {
 			t.Errorf("retryAfter(%d) = %v, want %v", n, got, want)
 		}
 	}
@@ -174,8 +215,8 @@ func TestHandshakeFailureWaits(t *testing.T) {
 // and replaced.
 func TestHandshakeRefreshAndReject(t *testing.T) {
 	s := &fakeSolver{}
-	s.answer(token(200*time.Millisecond), nil)
-	h := NewHandshake("mojeek", s, NewTokenStore())
+	s.answer(makeToken(200*time.Millisecond), nil)
+	h := newHandshake(s.solve)
 	h.Start(nopClient{})
 	deadline := time.Now().Add(2 * time.Second)
 	for s.calls.Load() < 2 && time.Now().Before(deadline) {
@@ -187,8 +228,8 @@ func TestHandshakeRefreshAndReject(t *testing.T) {
 	h.Close()
 
 	s = &fakeSolver{}
-	s.answer(token(time.Hour), nil)
-	h = NewHandshake("mojeek", s, NewTokenStore())
+	s.answer(makeToken(time.Hour), nil)
+	h = newHandshake(s.solve)
 	defer h.Close()
 	h.Start(nopClient{})
 	idle(t, h)
@@ -205,7 +246,7 @@ func TestHandshakeRefreshAndReject(t *testing.T) {
 // Close stops a running handshake and no new one starts.
 func TestHandshakeClose(t *testing.T) {
 	s := &fakeSolver{release: make(chan struct{})}
-	h := NewHandshake("mojeek", s, NewTokenStore())
+	h := newHandshake(s.solve)
 	h.Start(nopClient{})
 	done := make(chan struct{})
 	go func() { h.Close(); close(done) }()
@@ -237,8 +278,8 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // Failures counts them; a success resets it. Close stops the timer.
 func TestHandshakeRetriesByItself(t *testing.T) {
 	s := &fakeSolver{}
-	s.answer(Token{}, ErrChallengeFailed)
-	h := NewHandshake("mojeek", s, NewTokenStore())
+	s.answer(Token{}, netx.ErrChallengeFailed)
+	h := newHandshake(s.solve)
 	var mu sync.Mutex
 	var pauses []time.Duration
 	h.after = func(d time.Duration, f func()) *time.Timer {
@@ -263,15 +304,15 @@ func TestHandshakeRetriesByItself(t *testing.T) {
 		t.Errorf("pauses %v, want %v", got, want)
 	}
 
-	s.answer(token(time.Hour), nil)
-	waitFor(t, "a token", func() bool { _, ok := h.store.Get("mojeek"); return ok })
+	s.answer(makeToken(time.Hour), nil)
+	waitFor(t, "a token", func() bool { _, ok := h.storedToken(); return ok })
 	idle(t, h)
 	if n := h.Failures(); n != 0 || h.Err() != nil {
 		t.Errorf("after a success: Failures %d, Err %v", n, h.Err())
 	}
 
 	// After Close no timer starts another handshake.
-	s.answer(Token{}, ErrChallengeFailed)
+	s.answer(Token{}, netx.ErrChallengeFailed)
 	h.Reject(nil)
 	idle(t, h)
 	h.Close()
@@ -288,8 +329,8 @@ func TestHandshakeRetriesByItself(t *testing.T) {
 // found none.
 func TestHandshakeRetriesAFailedRefresh(t *testing.T) {
 	s := &fakeSolver{}
-	s.answer(token(time.Hour), nil)
-	h := NewHandshake("mojeek", s, NewTokenStore())
+	s.answer(makeToken(time.Hour), nil)
+	h := newHandshake(s.solve)
 	defer h.Close()
 	// The timers never run by themselves: the test calls the last one.
 	var mu sync.Mutex
@@ -321,26 +362,26 @@ func TestHandshakeRetriesAFailedRefresh(t *testing.T) {
 
 	h.Start(nopClient{})
 	done("the first handshake", 1)
-	first, ok := h.store.Get("mojeek")
+	first, ok := h.storedToken()
 	if !ok || set() != 1 {
 		t.Fatalf("after the first handshake: token %v, %d timers", ok, set())
 	}
 
 	// The refresh fails while the first token has most of its hour left.
-	s.answer(Token{}, ErrChallengeFailed)
+	s.answer(Token{}, netx.ErrChallengeFailed)
 	fire()
 	done("the refresh", 2)
-	if _, ok := h.store.Get("mojeek"); !ok || h.Failures() != 1 || set() != 2 {
+	if _, ok := h.storedToken(); !ok || h.Failures() != 1 || set() != 2 {
 		t.Fatalf("after the failed refresh: token %v, Failures %d, %d timers", ok, h.Failures(), set())
 	}
 
 	// The pause is over: the retry runs, with the old token still valid,
 	// stores the new one and sets the next refresh.
-	fresh := token(2 * time.Hour)
+	fresh := makeToken(2 * time.Hour)
 	s.answer(fresh, nil)
 	fire()
 	done("the retry of the refresh", 3)
-	got, ok := h.store.Get("mojeek")
+	got, ok := h.storedToken()
 	if !ok || !got.Expires.Equal(fresh.Expires) || got.Expires.Equal(first.Expires) {
 		t.Errorf("after the retry: token %v, expires %v, want the new one of %v", ok, got.Expires, fresh.Expires)
 	}
@@ -357,7 +398,7 @@ func TestHandshakeLogs(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(&lockedWriter{w: &buf, mu: &mu}, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	s := &fakeSolver{}
 	s.answer(Token{}, errors.New("mojeek: altcha: verify answered HTTP 403: challenge failed"))
-	h := NewHandshake("mojeek", s, NewTokenStore())
+	h := newHandshake(s.solve)
 	h.SetLogger(log)
 	h.after = func(_ time.Duration, f func()) *time.Timer { return time.AfterFunc(time.Hour, f) }
 	defer h.Close()
