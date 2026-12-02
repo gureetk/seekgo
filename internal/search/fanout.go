@@ -82,10 +82,9 @@ func (f *FanOut) timeout() time.Duration {
 // Search asks every engine in engines for q, in parallel, and returns
 // what each did. An engine that does not serve q (its category, or a page
 // past its last) is Skipped without being asked, and one that Take
-// refuses is RateCapped. Each engine has its own
-// timeout under the overall deadline. Search returns when every engine
-// has answered or the deadline passes; an engine still running then is
-// given up as a Timeout, even one that ignores its context.
+// refuses is RateCapped. Search returns when every engine has answered or
+// the timeout passes; an engine still running then is given up as a
+// Timeout, even one that ignores its context.
 func (f *FanOut) Search(ctx context.Context, engines []engine.Engine, q engine.Query) *Response {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, f.timeout())
@@ -115,7 +114,7 @@ func (f *FanOut) Search(ctx context.Context, engines []engine.Engine, q engine.Q
 		}
 		pending++
 		go func() {
-			ch <- done{i, f.one(ctx, e, info.ID, c, q)}
+			ch <- done{i, one(ctx, e, info.ID, c, q)}
 		}()
 	}
 
@@ -143,46 +142,32 @@ func (f *FanOut) Search(ctx context.Context, engines []engine.Engine, q engine.Q
 	return resp
 }
 
-// one runs one engine under its own timeout. It returns at the timeout
-// even if the engine has not.
-func (f *FanOut) one(ctx context.Context, e engine.Engine, id string, c netx.Client, q engine.Query) Run {
+// one runs one engine under ctx, recovering a panic and building its Run.
+func one(ctx context.Context, e engine.Engine, id string, c netx.Client, q engine.Query) Run {
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, f.timeout())
-	defer cancel()
-
-	type answer struct {
-		results []engine.Result
-		err     error
-	}
-	ch := make(chan answer, 1) // buffered: a late answer does not block
-	go func() {
+	var results []engine.Result
+	var err error
+	func() {
 		defer func() {
 			if p := recover(); p != nil {
-				ch <- answer{err: fmt.Errorf("search: %s: panic: %v\n%s", id, p, debug.Stack())}
+				err = fmt.Errorf("search: %s: panic: %v\n%s", id, p, debug.Stack())
 			}
 		}()
-		results, err := e.Search(ctx, c, q)
-		ch <- answer{results, err}
+		results, err = e.Search(ctx, c, q)
 	}()
 
-	run := Run{Engine: id}
-	select {
-	case a := <-ch:
-		// A copy, so setting Hits below never writes to the engine's own
-		// slice.
-		run.Results, run.Err = append([]engine.Result(nil), a.results...), a.err
-		if run.Err != nil && ctx.Err() == context.DeadlineExceeded {
-			// The engine failed because its time ran out: the error may
-			// say so only as a closed connection.
-			run.Err = fmt.Errorf("search: %s: %w: %w", id, engine.ErrTimeout, run.Err)
-		}
-	case <-ctx.Done():
-		run.Err = fmt.Errorf("search: %s: %w after %s", id, engine.ErrTimeout, time.Since(start).Round(time.Millisecond))
-		if ctx.Err() == context.Canceled {
-			run.Err = fmt.Errorf("search: %s: %w", id, context.Canceled)
-		}
+	run := Run{
+		Engine: id,
+		// A copy, so setting Hits below never writes to the engine's own slice.
+		Results: append([]engine.Result(nil), results...),
+		Err:     err,
+		Took:    time.Since(start),
 	}
-	run.Took = time.Since(start)
+	if run.Err != nil && ctx.Err() == context.DeadlineExceeded {
+		// The engine failed because its time ran out: the error may
+		// say so only as a closed connection.
+		run.Err = fmt.Errorf("search: %s: %w: %w", id, engine.ErrTimeout, run.Err)
+	}
 	if run.Err != nil {
 		run.Results = nil
 	}
