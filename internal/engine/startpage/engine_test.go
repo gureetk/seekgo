@@ -19,6 +19,7 @@ import (
 
 	"github.com/gureetk/seekgo/internal/engine"
 	"github.com/gureetk/seekgo/internal/engine/enginetest"
+	"github.com/gureetk/seekgo/internal/netx"
 )
 
 // A fake Startpage on an httptest server, reached with the real plain
@@ -264,6 +265,19 @@ func TestRedirectToSameSearch(t *testing.T) {
 	got, err := search(t, newEngine(f.url), rust)
 	if err != nil || len(got) != 0 || f.count("get") != 2 {
 		t.Errorf("no results page: %d results, %v, GET %d times", len(got), err, f.count("get"))
+	}
+
+	// A redirect that changes the scheme (https -> http) on the same host and
+	// path is not considered the same request and is not followed.
+	e := New()
+	req := &netx.Request{URL: "https://www.startpage.com/sp/search"}
+	sameScheme, _ := url.Parse("https://www.startpage.com/sp/search?query=rust")
+	diffScheme, _ := url.Parse("http://www.startpage.com/sp/search?query=rust")
+	if !e.same(sameScheme, req) {
+		t.Error("same scheme was rejected")
+	}
+	if e.same(diffScheme, req) {
+		t.Error("different scheme (https -> http) was accepted by same()")
 	}
 }
 

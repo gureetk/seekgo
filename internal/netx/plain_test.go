@@ -296,6 +296,135 @@ func TestPlainSOCKS5Proxy(t *testing.T) {
 	}
 }
 
+func TestPlainRedirectPrivacyAndSafety(t *testing.T) {
+	// Two local servers on 127.0.0.1 (different ports): same IP, so the
+	// redirect is followed, and Referer must be stripped.
+	var gotReferer string
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotReferer = r.Header.Get("Referer")
+		io.WriteString(w, "ok")
+	}))
+	defer second.Close()
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, second.URL+"/dest", http.StatusFound)
+	}))
+	defer first.Close()
+
+	c := newPlain(t, Options{})
+	resp, err := c.Do(context.Background(), &Request{
+		URL:    first.URL + "/search?q=my+secret+search",
+		Header: http.Header{"Referer": {first.URL + "/home"}},
+	})
+	if err != nil {
+		t.Fatalf("same-IP redirect: %v", err)
+	}
+	if string(resp.Body) != "ok" {
+		t.Errorf("body = %q, want ok", resp.Body)
+	}
+	if gotReferer != "" {
+		t.Errorf("Referer was sent on redirect: %q", gotReferer)
+	}
+
+	// Same-site redirect across subdomains (www.bing.test -> cn.bing.test)
+	// via local HTTP proxy is followed and strips Referer; redirect to
+	// another site (example.org) is refused with an error naming no URL.
+	var proxyGotReferer string
+	var evilHits atomic.Int32
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Host == "www.bing.test" && r.URL.Path == "/same":
+			http.Redirect(w, r, "http://cn.bing.test/landed", http.StatusFound)
+		case r.Host == "cn.bing.test":
+			proxyGotReferer = r.Header.Get("Referer")
+			io.WriteString(w, "cn-ok")
+		case r.Host == "www.bing.test" && r.URL.Path == "/other":
+			http.Redirect(w, r, "http://example.org/steal?q=my+secret+search", http.StatusFound)
+		case r.Host == "example.org":
+			evilHits.Add(1)
+			io.WriteString(w, "evil")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer backend.Close()
+	proxyURL, _ := netxtest.HTTPProxy(t, backend.URL)
+	pc := newPlain(t, Options{Proxy: proxyURL})
+
+	resp, err = pc.Do(context.Background(), &Request{URL: "http://www.bing.test/same?q=my+secret+search"})
+	if err != nil {
+		t.Fatalf("same-site subdomain redirect: %v", err)
+	}
+	if string(resp.Body) != "cn-ok" || proxyGotReferer != "" {
+		t.Errorf("body=%q, Referer=%q", resp.Body, proxyGotReferer)
+	}
+
+	_, err = pc.Do(context.Background(), &Request{URL: "http://www.bing.test/other?q=my+secret+search"})
+	if err == nil {
+		t.Fatal("cross-site redirect was followed")
+	}
+	if evilHits.Load() != 0 {
+		t.Error("cross-site host was contacted")
+	}
+	for _, leak := range []string{"example.org", "bing.test", "secret", "http://"} {
+		if strings.Contains(err.Error(), leak) {
+			t.Errorf("refused redirect error names %q: %v", leak, err)
+		}
+	}
+
+	// Redirect from https to http (even on the same host) is refused with
+	// an error naming no URL.
+	var plainHits atomic.Int32
+	plainDst := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		plainHits.Add(1)
+		io.WriteString(w, "plain")
+	}))
+	defer plainDst.Close()
+	tlsSrc := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, plainDst.URL+"/downgraded?q=secret", http.StatusFound)
+	}))
+	defer tlsSrc.Close()
+
+	pool := x509.NewCertPool()
+	pool.AddCert(tlsSrc.Certificate())
+	_, err = newPlain(t, Options{RootCAs: pool}).Do(context.Background(), &Request{URL: tlsSrc.URL + "/search?q=secret"})
+	if err == nil {
+		t.Fatal("https to http redirect was followed")
+	}
+	if plainHits.Load() != 0 {
+		t.Error("http downgrade destination was contacted")
+	}
+	for _, leak := range []string{"http://", "https://", "127.0.0.1", "secret", "downgraded"} {
+		if strings.Contains(err.Error(), leak) {
+			t.Errorf("https downgrade error names %q: %v", leak, err)
+		}
+	}
+}
+
+func TestSameSite(t *testing.T) {
+	for _, tc := range []struct {
+		first, next string
+		want        bool
+	}{
+		{"www.bing.com", "cn.bing.com", true},
+		{"bing.com", "www.bing.com", true},
+		{"WWW.BING.COM", "cn.bing.com.", true},
+		{"bing.com", "example.org", false},
+		{"bing.com", "evilbing.com", false},
+		{"localhost", "localhost", true},
+		{"localhost", "evil.localhost", false},
+		{"127.0.0.1", "127.0.0.1", true},
+		{"127.0.0.1", "127.0.0.2", false},
+		{"127.0.0.1", "::1", false},
+		{"127.0.0.1", "localhost", false},
+		{"::1", "0:0:0:0:0:0:0:1", true},
+		{"", "bing.com", false},
+	} {
+		if got := sameSite(tc.first, tc.next); got != tc.want {
+			t.Errorf("sameSite(%q, %q) = %v, want %v", tc.first, tc.next, got, tc.want)
+		}
+	}
+}
+
 func TestParseProxy(t *testing.T) {
 	for _, s := range []string{"", "http://p:3128", "https://p", "socks5://u:pw@p:1080", "socks5h://p:1080"} {
 		if _, err := ParseProxy(s); err != nil {
@@ -307,9 +436,20 @@ func TestParseProxy(t *testing.T) {
 			t.Errorf("%q: accepted", s)
 		}
 	}
-	_, err := ParseProxy("ftp://user:secret@p")
-	if err == nil || strings.Contains(err.Error(), "secret") {
-		t.Errorf("password not redacted: %v", err)
+	for _, s := range []string{
+		"ftp://user:SecretPass@p",
+		"http://user:SecretPass@proxy.example:badport",
+		"http://user:SecretPass@proxy.example:8080/%ZZ",
+		"http://user:SecretPass%ZZ@proxy.example:8080",
+	} {
+		_, err := ParseProxy(s)
+		if err == nil {
+			t.Errorf("%q: accepted", s)
+			continue
+		}
+		if strings.Contains(err.Error(), "SecretPass") {
+			t.Errorf("%q: password leaked in error: %v", s, err)
+		}
 	}
 	if _, err := NewPlain(Options{Proxy: "ftp://p"}); err == nil {
 		t.Error("NewPlain accepted a bad proxy")

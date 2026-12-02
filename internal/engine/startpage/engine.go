@@ -244,11 +244,11 @@ func (e *Engine) location(req *netx.Request, resp *netx.Response) (*url.URL, err
 	return to, nil
 }
 
-// same reports a redirect to req's own host and path, such as the search
-// again as a GET.
+// same reports a redirect to req's own scheme, host and path, such as the
+// search again as a GET.
 func (e *Engine) same(to *url.URL, req *netx.Request) bool {
 	from, err := url.Parse(req.URL)
-	return err == nil && to.Host == from.Host && to.Path == from.Path
+	return err == nil && to.Scheme == from.Scheme && to.Host == from.Host && to.Path == from.Path
 }
 
 // send sends a copy of req with the cookies of jar besides its own, which
