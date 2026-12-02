@@ -6,13 +6,21 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gureetk/seekgo/internal/cacerts"
 )
+
+// errRedirectRefused marks a redirect that checkRedirect declined. Plain.Do
+// strips http.Client's *url.Error wrapper so the returned error names no URL.
+var errRedirectRefused = errors.New("netx: redirect refused")
 
 // Plain is the client: Go's own net/http.
 type Plain struct {
@@ -88,10 +96,47 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) > MaxRedirects {
 		return ErrTooManyRedirects
 	}
+	if len(via) > 0 {
+		prev := via[len(via)-1].URL
+		if strings.EqualFold(prev.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https") {
+			return fmt.Errorf("%w: downgrade from https", errRedirectRefused)
+		}
+		if !sameSite(via[0].URL.Hostname(), req.URL.Hostname()) {
+			return fmt.Errorf("%w: different site", errRedirectRefused)
+		}
+	}
+	req.Header.Del("Referer")
 	if req.Response != nil {
 		st.setCookies = append(st.setCookies, req.Response.Cookies()...)
 	}
 	return nil
+}
+
+// sameSite reports whether a redirect from first to next stays on the same
+// site: the same host, or two domain names sharing their last two labels.
+// An IP address must be the exact same address. Ports are not compared.
+func sameSite(first, next string) bool {
+	first = strings.TrimSuffix(strings.ToLower(first), ".")
+	next = strings.TrimSuffix(strings.ToLower(next), ".")
+	if first == "" || next == "" {
+		return false
+	}
+	a, errA := netip.ParseAddr(first)
+	b, errB := netip.ParseAddr(next)
+	if errA == nil || errB == nil {
+		return errA == nil && errB == nil && a.Unmap() == b.Unmap()
+	}
+	if first == next {
+		return true
+	}
+	ap := strings.Split(first, ".")
+	bp := strings.Split(next, ".")
+	if len(ap) < 2 || len(bp) < 2 {
+		return false
+	}
+	a1, a2 := ap[len(ap)-1], ap[len(ap)-2]
+	b1, b2 := bp[len(bp)-1], bp[len(bp)-2]
+	return a1 != "" && a2 != "" && a1 == b1 && a2 == b2
 }
 
 // Do sends req and reads the whole response body, up to MaxBodySize.
@@ -122,6 +167,10 @@ func (p *Plain) Do(ctx context.Context, r *Request) (*Response, error) {
 
 	resp, err := p.client.Do(req)
 	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) && errors.Is(ue.Err, errRedirectRefused) {
+			return nil, ue.Err
+		}
 		return nil, err
 	}
 	defer resp.Body.Close()
