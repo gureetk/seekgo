@@ -248,8 +248,8 @@ EOF_CONFIG
 	*[!0-9a-f]* | '') die "could not make a server secret" ;;
 	esac
 	[ "${#secret}" -eq 64 ] || die "could not make a server secret"
-	sed -i "s/^secret = \"\"\$/secret = \"$secret\"/" "$CONF"
-	grep -q "^secret = \"$secret\"\$" "$CONF" || die "could not write the server secret to $CONF"
+	printf 's/^secret = ""$/secret = "%s"/\n' "$secret" | sed -i -f - "$CONF"
+	grep -Eq '^secret = "[0-9a-f]{64}"$' "$CONF" || die "could not write the server secret to $CONF"
 	umask "$old_umask"
 	chown "root:$USER_NAME" "$CONF"
 	chmod 0640 "$CONF"
@@ -310,6 +310,7 @@ EOF_INITD
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # /etc/logrotate.d/seekgo
 /var/log/seekgo/*.log {
+	su seekgo seekgo
 	weekly
 	rotate 4
 	compress

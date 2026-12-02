@@ -146,6 +146,24 @@ test "$(secret_of)" = "$secret"
 test "$(stat -c %U:%G "$CONF")" = root:seekgo
 test "$(stat -c %a "$CONF")" = 640
 
+# Log rotation: install logrotate, rotate the live log, and check that the
+# rotated file exists and the running service still writes to its log.
+apk add --no-cache logrotate >/dev/null
+logrotate -f /etc/logrotate.d/seekgo
+test -s /var/log/seekgo/seekgo.log.1
+grep -q 'seekgo started' /var/log/seekgo/seekgo.log.1
+wget -q -O /dev/null --header 'X-Forwarded-For: 198.51.100.1' http://127.0.0.1:8087/healthz
+grep -q 'X-Forwarded-For' /var/log/seekgo/seekgo.log
+
+# The README's sed -i line keeps the config's owner and mode, and the service
+# restarts with the new listen address.
+sed -i 's/^listen = .*/listen = "0.0.0.0:8087"/' /etc/seekgo/config.toml
+test "$(stat -c %U:%G "$CONF")" = root:seekgo
+test "$(stat -c %a "$CONF")" = 640
+rc-service seekgo restart
+healthy
+"$BIN" -config "$CONF" -healthcheck
+
 rc-service seekgo stop
 if pidof seekgo; then
 	echo "still running after stop" >&2
