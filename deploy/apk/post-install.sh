@@ -32,7 +32,8 @@ if [ -e "$CONF" ]; then
 		esac
 		[ "${#secret}" -eq 64 ] || { say "could not make a server secret" >&2; exit 1; }
 		# Keep the new file out of other users' reach while sed writes it.
-		(umask 077 && sed -i "s/^secret = \"\"\$/secret = \"$secret\"/" "$CONF")
+		(umask 077 && printf 's/^secret = ""$/secret = "%s"/\n' "$secret" | sed -i -f - "$CONF")
+		grep -Eq '^secret = "[0-9a-f]{64}"$' "$CONF" || { say "could not write the server secret to $CONF" >&2; exit 1; }
 		say "wrote a random server.secret to $CONF"
 	fi
 	chown "root:$USER_NAME" "$CONF"

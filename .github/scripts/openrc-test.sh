@@ -146,6 +146,36 @@ test "$(secret_of)" = "$secret"
 test "$(stat -c %U:%G "$CONF")" = root:seekgo
 test "$(stat -c %a "$CONF")" = 640
 
+# Log rotation: install logrotate, rotate the live log, and check that the
+# rotated file exists and the running service still writes to its log.
+apk add --no-cache logrotate >/dev/null
+probe_fail=0
+if ! logrotate -f /etc/logrotate.d/seekgo; then
+	echo "PROBE: logrotate exited non-zero" >&2
+	probe_fail=1
+fi
+ls -la /var/log/seekgo
+if [ "$probe_fail" = 0 ]; then
+	test -s /var/log/seekgo/seekgo.log.1
+	grep -q 'seekgo started' /var/log/seekgo/seekgo.log.1
+	wget -q -O /dev/null --header 'X-Forwarded-For: 198.51.100.1' http://127.0.0.1:8087/healthz
+	grep -q 'X-Forwarded-For' /var/log/seekgo/seekgo.log
+fi
+
+# README sed -i check: verify owner, mode and restart after the README line.
+sed -i 's/^listen = .*/listen = "0.0.0.0:8087"/' /etc/seekgo/config.toml
+ls -l "$CONF"
+echo "PROBE: after sed -i: owner=$(stat -c %U:%G "$CONF") mode=$(stat -c %a "$CONF")"
+if [ "$(stat -c %U:%G "$CONF")" != root:seekgo ] || [ "$(stat -c %a "$CONF")" != 640 ]; then
+	echo "PROBE: sed -i changed owner or mode" >&2
+	probe_fail=1
+else
+	rc-service seekgo restart
+	healthy
+	"$BIN" -config "$CONF" -healthcheck
+fi
+test "$probe_fail" = 0
+
 rc-service seekgo stop
 if pidof seekgo; then
 	echo "still running after stop" >&2
