@@ -2,10 +2,7 @@
 
 package scrub
 
-import (
-	"regexp"
-	"strings"
-)
+import "regexp"
 
 // The rules for values that an engine issues for one request, from the M8
 // brief (step 0), after the director's capture tool, version 0.7
@@ -44,21 +41,7 @@ func eachGoToken(s string, fn func(span)) {
 
 // eachNonceAttr calls fn with the value of every nonce attribute.
 func eachNonceAttr(s string, fn func(span)) {
-	for _, m := range nonceAttrRe.FindAllStringSubmatchIndex(s, -1) {
-		q := s[m[2]]
-		start := m[1]
-		end := strings.IndexByte(s[start:], q)
-		if end < 0 {
-			continue
-		}
-		end += start
-		if end > start && s[end-1] == '\\' {
-			end-- // the closing quote of an escaped value
-		}
-		if end > start && !strings.ContainsAny(s[start:end], "\n<>") {
-			fn(span{start, end})
-		}
-	}
+	eachQuotedAttr(s, nonceAttrRe, func(_ string, v span) { fn(v) })
 }
 
 // requestValues calls fn with the values that the request rules mask in

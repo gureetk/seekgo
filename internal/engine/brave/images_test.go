@@ -213,3 +213,34 @@ func TestInfo(t *testing.T) {
 		t.Errorf("%+v serves web or images page 2", i)
 	}
 }
+
+func TestAbsURL(t *testing.T) {
+	// Identical to browser.AbsURL on every non-/go/v1/ input.
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"   ", ""},
+		{"/relative/path", ""},
+		{"//example.com/a.jpg", ""},
+		{"ftp://example.com/a.jpg", ""},
+		{"javascript:alert(1)", ""},
+		{"http://", ""},
+		{"https://example.com/%zz", ""},
+		{"http://example.com/a.jpg", "http://example.com/a.jpg"},
+		{"  https://example.com/p?q=1#frag  ", "https://example.com/p?q=1#frag"},
+		{"HTTP://Example.COM/a.jpg", "HTTP://Example.COM/a.jpg"},
+		{"https://example.com/a b.jpg", "https://example.com/a b.jpg"},
+		// Brave's extra rule: /go/v1/ redirects on brave.com are dropped,
+		// while /go/v1/ on other hosts and other paths on brave.com stay.
+		{"https://search.brave.com/go/v1/tok", ""},
+		{"https://brave.com/go/v1/tok", ""},
+		{"https://example.com/go/v1/tok", "https://example.com/go/v1/tok"},
+		{"https://search.brave.com/images?q=x", "https://search.brave.com/images?q=x"},
+	} {
+		if got := absURL(tc.in); got != tc.want {
+			t.Errorf("absURL(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
