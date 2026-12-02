@@ -156,6 +156,8 @@ func TestSolveLimits(t *testing.T) {
 		"prefix past key":    challenge(ChallengeParams{KeyLength: 4, KeyPrefix: "0011223344"}),
 		"unknown algorithm":  challenge(ChallengeParams{Algorithm: "SHA-256"}),
 		"nonce not hex":      challenge(ChallengeParams{Nonce: "xyz"}),
+		"nonce too long":     challenge(ChallengeParams{Nonce: strings.Repeat("aa", MaxHexParam/2+1)}),
+		"salt too long":      challenge(ChallengeParams{Salt: strings.Repeat("bb", MaxHexParam/2+1)}),
 		"no solution in cap": challenge(ChallengeParams{KeyPrefix: never}),
 	} {
 		start := time.Now()
@@ -166,6 +168,14 @@ func TestSolveLimits(t *testing.T) {
 		if d := time.Since(start); d > 10*time.Second {
 			t.Errorf("%s: took %v", name, d)
 		}
+	}
+	// Nonce and salt at exactly MaxHexParam hex digits are accepted.
+	atCap := challenge(ChallengeParams{
+		Nonce: strings.Repeat("aa", MaxHexParam/2),
+		Salt:  strings.Repeat("bb", MaxHexParam/2),
+	})
+	if _, err := Solve(context.Background(), atCap); err != nil {
+		t.Errorf("at cap (%d hex digits): %v", MaxHexParam, err)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -292,13 +293,18 @@ func TestTokenExpiry(t *testing.T) {
 		ck   *http.Cookie
 		want time.Time
 	}{
-		"max-age": {&http.Cookie{Name: TokenCookie, Value: "v", MaxAge: 600}, now.Add(10 * time.Minute)},
-		"expires": {&http.Cookie{Name: TokenCookie, Value: "v", Expires: now.Add(2 * time.Hour)}, now.Add(2 * time.Hour)},
-		"session": {&http.Cookie{Name: TokenCookie, Value: "v"}, now.Add(DefaultTokenLife)},
+		"max-age":           {&http.Cookie{Name: TokenCookie, Value: "v", MaxAge: 600}, now.Add(10 * time.Minute)},
+		"max-age too short": {&http.Cookie{Name: TokenCookie, Value: "v", MaxAge: 1}, now.Add(MinTokenLife)},
+		"max-age too long":  {&http.Cookie{Name: TokenCookie, Value: "v", MaxAge: 7 * 24 * 3600}, now.Add(MaxTokenLife)},
+		"max-age overflow":  {&http.Cookie{Name: TokenCookie, Value: "v", MaxAge: math.MaxInt}, now.Add(MaxTokenLife)},
+		"expires":           {&http.Cookie{Name: TokenCookie, Value: "v", Expires: now.Add(2 * time.Hour)}, now.Add(2 * time.Hour)},
+		"expires too short": {&http.Cookie{Name: TokenCookie, Value: "v", Expires: now.Add(10 * time.Second)}, now.Add(MinTokenLife)},
+		"expires too long":  {&http.Cookie{Name: TokenCookie, Value: "v", Expires: now.Add(72 * time.Hour)}, now.Add(MaxTokenLife)},
+		"session":           {&http.Cookie{Name: TokenCookie, Value: "v"}, now.Add(DefaultTokenLife)},
 	} {
 		tok, err := s.token(&netx.Response{SetCookies: []*http.Cookie{{Name: "other", Value: "x"}, tc.ck}})
 		if err != nil || !tok.Expires.Equal(tc.want) || tok.Cookies[TokenCookie] != "v" {
-			t.Errorf("%s: %+v %v", name, tok, err)
+			t.Errorf("%s: %+v %v (want expires %v)", name, tok, err, tc.want)
 		}
 	}
 	if _, err := s.token(&netx.Response{SetCookies: []*http.Cookie{{Name: TokenCookie, Value: "v", MaxAge: -1}}}); !errors.Is(err, netx.ErrChallengeFailed) {
