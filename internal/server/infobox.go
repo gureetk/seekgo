@@ -54,6 +54,18 @@ func buildWikipedia(cfg *config.Config, version string, client netx.Client) (*ib
 	return w, nil
 }
 
+// localInfobox returns the calculator or unit-converter box for q, if any.
+// It makes no network request.
+func (s *Server) localInfobox(q engine.Query, opts searchOptions) *infobox {
+	if opts.noInfobox || q.CategoryOrWeb() != engine.Web || q.PageNumber() != 1 {
+		return nil
+	}
+	if b := ibox.Local(q.Text); b != nil {
+		return s.makeInfobox(b, opts.directImages)
+	}
+	return nil
+}
+
 // startInfobox begins looking up the box for q and returns a function that
 // waits for it, which the caller calls once the engines have answered. The
 // box is nil for most searches, and for any page after the first. One box
@@ -70,8 +82,7 @@ func (s *Server) startInfobox(ctx context.Context, q engine.Query, opts searchOp
 	if opts.noInfobox || q.CategoryOrWeb() != engine.Web || q.PageNumber() != 1 {
 		return none
 	}
-	if b := ibox.Local(q.Text); b != nil {
-		box := s.makeInfobox(b, opts.directImages)
+	if box := s.localInfobox(q, opts); box != nil {
 		return func() *infobox { return box }
 	}
 	if s.wiki == nil || !ibox.TopicLike(q.Text) {

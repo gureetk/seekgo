@@ -93,6 +93,9 @@ func TestHome(t *testing.T) {
 	if ct := w.Header().Get("Content-Type"); ct != "text/html; charset=utf-8" {
 		t.Errorf("Content-Type = %q", ct)
 	}
+	if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", cc)
+	}
 	body := w.Body.String()
 	if !strings.HasPrefix(body, "<!doctype html>\n") {
 		t.Errorf("home page does not start with the doctype: %.40q", body)

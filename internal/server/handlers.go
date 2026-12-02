@@ -19,6 +19,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 type homeView struct{ Chrome chrome }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, "home.html", homeView{Chrome: s.chromeFor(r)})
 }
 
